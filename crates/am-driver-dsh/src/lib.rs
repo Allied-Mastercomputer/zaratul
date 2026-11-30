@@ -10,7 +10,7 @@
 //!
 //! Writes are also confined by DSH's own `workspace-write` sandbox to the request's folders (`--add-dir`), and
 //! nothing asks for approval (`--approval-policy never`). The routed model is `provider/model`
-//! (`deepseek-official/deepseek-chat`); the provider must be configured in the DSH profile or a patch. The `--json`
+//! (`deepseek-official/deepseek-flash`); the provider must be configured in the DSH profile or a patch. The `--json`
 //! events become events ([`stream`]).
 //!
 //! Settings: `executable` (a path; else the harness's `dsh`, else `dsh` on its `PATH`), `profile` (default

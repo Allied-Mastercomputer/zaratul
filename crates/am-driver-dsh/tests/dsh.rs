@@ -153,7 +153,7 @@ fn a_run_boots_the_configured_profile_and_patches() {
     let dir = scratch("run");
     let req = request(&dir);
     let id = InstanceId::new("dsh").unwrap();
-    let run = Run { request: &req, instance: &id, model: "deepseek-official/deepseek-chat" };
+    let run = Run { request: &req, instance: &id, model: "deepseek-official/deepseek-flash" };
     let report = i.run(&run, &Cancel::new(), &mut |_| {}).unwrap();
     assert!(report.succeeded());
     let argv = runner.calls()[0].argv();
@@ -188,7 +188,7 @@ impl Fixture for DshFixture {
     }
 
     fn model(&self) -> String {
-        "deepseek-official/deepseek-chat".into()
+        "deepseek-official/deepseek-flash".into()
     }
 }
 

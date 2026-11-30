@@ -55,7 +55,7 @@ pub fn split_model(model: &str) -> Result<(&str, &str), DriverError> {
     match model.split_once('/') {
         Some((p, m)) if !p.is_empty() && !m.is_empty() => Ok((p, m)),
         _ => Err(DriverError::Unsupported(format!(
-            "dsh model {model:?} must be provider/model (for example deepseek-official/deepseek-chat)"
+            "dsh model {model:?} must be provider/model (for example deepseek-official/deepseek-flash)"
         ))),
     }
 }

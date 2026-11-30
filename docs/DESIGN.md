@@ -128,7 +128,7 @@ command = ["gemini", "--experimental-acp"]
 [models]
 strong = { backend = "claude", model = "opus" }
 main   = { backend = "claude", model = "sonnet" }
-cheap  = { backend = "dsh-deepseek", model = "deepseek-official/deepseek-chat", fallback = [{ backend = "gemini", model = "gemini-flash" }] }
+cheap  = { backend = "dsh-deepseek", model = "deepseek-official/deepseek-flash", fallback = [{ backend = "gemini", model = "gemini-flash" }] }
 ```
 
 Validation at load: unknown driver, unknown instance, alias with no route, a driver setting the driver does not know.

@@ -25,7 +25,7 @@ fn a_script_plays_and_the_run_is_recorded() {
     let instance = driver.create(id.clone(), &Settings::new(), &Env::new()).unwrap();
     let mut request = Request::new("go", Alias::new("cheap").unwrap(), "/".into(), "/tmp/x".into());
     request.label = "001.write.1".into();
-    let run = Run { request: &request, instance: &id, model: "deepseek-chat" };
+    let run = Run { request: &request, instance: &id, model: "deepseek-flash" };
     let mut events = Vec::new();
     let report = instance.run(&run, &Cancel::new(), &mut |e| events.push(e)).unwrap();
     assert!(report.exit.success());
@@ -34,7 +34,7 @@ fn a_script_plays_and_the_run_is_recorded() {
     let seen = fake.runs();
     assert_eq!(seen.len(), 1);
     assert_eq!(seen[0].label, "001.write.1");
-    assert_eq!(seen[0].model, "deepseek-chat");
+    assert_eq!(seen[0].model, "deepseek-flash");
 }
 
 #[test]

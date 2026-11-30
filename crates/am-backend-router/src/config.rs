@@ -12,7 +12,7 @@
 //!
 //! [models]
 //! strong = { backend = "claude", model = "opus" }
-//! cheap = { backend = "dsh-deepseek", model = "deepseek-official/deepseek-chat", fallback = [{ backend = "claude", model = "haiku" }] }
+//! cheap = { backend = "dsh-deepseek", model = "deepseek-official/deepseek-flash", fallback = [{ backend = "claude", model = "haiku" }] }
 //! ```
 
 use std::collections::BTreeMap;

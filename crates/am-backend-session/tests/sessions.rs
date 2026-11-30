@@ -31,7 +31,7 @@ fn world(claude_script: Vec<Step>) -> World {
         "models": {
             "strong": { "backend": "claude", "model": "opus" },
             "main": { "backend": "claude", "model": "sonnet" },
-            "cheap": { "backend": "dsh", "model": "deepseek-chat" }
+            "cheap": { "backend": "dsh", "model": "deepseek-flash" }
         }
     }))
     .unwrap();
@@ -80,7 +80,7 @@ fn another_instance_starts_anew_with_a_handoff() {
     w.sessions.turn(&id, "one", &history(), &Cancel::new(), &mut |_| {}).unwrap();
     assert_eq!(w.sessions.switch(&id, alias("cheap")).unwrap(), Transition::NewWithHandoff);
     let b = w.sessions.binding(&id).unwrap();
-    assert_eq!((b.instance.as_str(), b.model.as_str()), ("dsh", "deepseek-chat"));
+    assert_eq!((b.instance.as_str(), b.model.as_str()), ("dsh", "deepseek-flash"));
     w.sessions.turn(&id, "two", &history(), &Cancel::new(), &mut |_| {}).unwrap();
     w.sessions.turn(&id, "three", &history(), &Cancel::new(), &mut |_| {}).unwrap();
     let runs = w.dsh.runs();

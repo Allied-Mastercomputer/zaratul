@@ -37,7 +37,7 @@ fn two() -> (FakeInstance, FakeInstance, Router) {
             },
             "models": {
                 "strong": { "backend": "claude", "model": "opus" },
-                "cheap": { "backend": "dsh", "model": "deepseek-chat", "fallback": [{ "backend": "claude", "model": "haiku" }] }
+                "cheap": { "backend": "dsh", "model": "deepseek-flash", "fallback": [{ "backend": "claude", "model": "haiku" }] }
             }
         })),
         &Env::new(),
@@ -55,7 +55,7 @@ fn two_aliases_go_to_two_instances_in_one_run() {
         assert!(report.exit.success());
     }
     assert_eq!(strong.runs().iter().map(|r| r.model.as_str()).collect::<Vec<_>>(), ["opus", "opus"]);
-    assert_eq!(cheap.runs().iter().map(|r| r.model.as_str()).collect::<Vec<_>>(), ["deepseek-chat"]);
+    assert_eq!(cheap.runs().iter().map(|r| r.model.as_str()).collect::<Vec<_>>(), ["deepseek-flash"]);
 }
 
 #[test]
