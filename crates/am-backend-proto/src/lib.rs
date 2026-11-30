@@ -13,6 +13,7 @@ mod names;
 mod policy;
 mod report;
 mod request;
+mod settings;
 
 pub use cancel::Cancel;
 pub use capabilities::{Capabilities, Need};
@@ -24,3 +25,4 @@ pub use names::{Alias, InstanceId, NameError};
 pub use policy::{Deny, Grant, Policy, Tool};
 pub use report::{Exit, Report, ResumeToken};
 pub use request::{Request, Run};
+pub use settings::SettingsReader;

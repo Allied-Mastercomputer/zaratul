@@ -82,9 +82,9 @@ fn the_policy_renders_as_flags() {
 
 const STREAM: &[&str] = &[
     r#"{"type":"system","subtype":"init","session_id":"s-9"}"#,
-    r#"{"type":"assistant","message":{"id":"m1","model":"claude-sonnet-5-5","content":[{"type":"thinking","thinking":"plan"},{"type":"text","text":"Reading."},{"type":"tool_use","name":"Read","input":{"file_path":"/r/p.md"}}],"usage":{"input_tokens":10,"output_tokens":5,"cache_read_input_tokens":100}}}"#,
+    r#"{"type":"assistant","message":{"id":"m1","model":"claude-sonnet-5-5","content":[{"type":"thinking","thinking":"plan"},{"type":"text","text":"Reading."},{"type":"tool_use","id":"t1","name":"Read","input":{"file_path":"/r/p.md"}}],"usage":{"input_tokens":10,"output_tokens":5,"cache_read_input_tokens":100}}}"#,
     r#"{"type":"assistant","message":{"id":"m1","model":"claude-sonnet-5-5","content":[],"usage":{"input_tokens":10,"output_tokens":7,"cache_read_input_tokens":100}}}"#,
-    r#"{"type":"user","message":{"content":[{"type":"tool_result","is_error":false,"content":[{"type":"text","text":"line 1"},{"type":"text","text":"line 2"}]}]}}"#,
+    r#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","is_error":false,"content":[{"type":"text","text":"line 1"},{"type":"text","text":"line 2"}]}]}}"#,
     "not json",
     r#"{"type":"result","subtype":"success","is_error":false,"num_turns":2,"total_cost_usd":0.0123,"session_id":"s-9","usage":{}}"#,
 ];
@@ -105,10 +105,10 @@ fn the_stream_becomes_events_and_a_report() {
         [
             Event::Thinking { text: "plan".into() },
             Event::Text { text: "Reading.".into() },
-            Event::ToolCall { name: "Read".into(), input: json!({"file_path": "/r/p.md"}) },
+            Event::ToolCall { id: Some("t1".into()), name: "Read".into(), input: json!({"file_path": "/r/p.md"}) },
         ]
     );
-    assert_eq!(events[5], Event::ToolResult { error: false, text: "line 1\nline 2".into() });
+    assert_eq!(events[5], Event::ToolResult { id: Some("t1".into()), error: false, text: "line 1\nline 2".into() });
     let report = parser.finish(Exit::Code(0), &tally);
     assert_eq!(report.usage, Usage { input: 10, output: 7, cache_read: 100, cache_write: 0 });
     assert_eq!(report.turns, Some(2));

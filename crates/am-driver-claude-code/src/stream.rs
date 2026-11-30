@@ -45,6 +45,7 @@ impl ClaudeStream {
             let text = |k: &str| block.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
             match block.get("type").and_then(Value::as_str) {
                 Some("tool_use") => out(Event::ToolCall {
+                    id: block.get("id").and_then(Value::as_str).map(str::to_string),
                     name: block.get("name").map_or_else(|| "?".to_string(), text_of),
                     input: block.get("input").cloned().unwrap_or(Value::Null),
                 }),
@@ -68,6 +69,7 @@ fn tool_results(msg: &Value, out: &mut dyn FnMut(Event)) {
     for block in blocks.into_iter().flatten() {
         if block.get("type").and_then(Value::as_str) == Some("tool_result") {
             out(Event::ToolResult {
+                id: block.get("tool_use_id").and_then(Value::as_str).map(str::to_string),
                 error: block.get("is_error").and_then(Value::as_bool).unwrap_or(false),
                 text: result_text(block.get("content")),
             });
@@ -96,6 +98,11 @@ impl StreamParser for ClaudeStream {
         if let Some(result) = self.result.take() {
             report.turns = result.get("num_turns").and_then(Value::as_u64).and_then(|n| u32::try_from(n).ok());
             report.cost_usd = result.get("total_cost_usd").and_then(Value::as_f64);
+            if result.get("is_error").and_then(Value::as_bool) == Some(true) {
+                let why = result.get("result").and_then(Value::as_str).filter(|s| !s.is_empty());
+                let subtype = result.get("subtype").and_then(Value::as_str).unwrap_or("error");
+                report.error = Some(why.unwrap_or(subtype).to_string());
+            }
             report.resume = result
                 .get("session_id")
                 .and_then(Value::as_str)

@@ -22,7 +22,7 @@ pub enum Exit {
 }
 
 impl Exit {
-    /// Whether the run succeeded.
+    /// Whether the program exited 0.
     #[must_use]
     pub fn success(&self) -> bool {
         *self == Exit::Code(0)
@@ -39,6 +39,8 @@ pub struct ResumeToken(pub String);
 pub struct Report {
     /// How it ended.
     pub exit: Exit,
+    /// The program ran but reported a failure (its message); `None` when it reported none.
+    pub error: Option<String>,
     /// Model turns taken, when the program counts them.
     pub turns: Option<u32>,
     /// Tokens of every call.
@@ -56,11 +58,18 @@ pub struct Report {
 }
 
 impl Report {
+    /// Whether the run succeeded: exit 0 and no failure reported.
+    #[must_use]
+    pub fn succeeded(&self) -> bool {
+        self.exit.success() && self.error.is_none()
+    }
+
     /// A report of `exit` with nothing else known.
     #[must_use]
     pub fn new(exit: Exit) -> Report {
         Report {
             exit,
+            error: None,
             turns: None,
             usage: Usage::default(),
             cost_usd: None,

@@ -5,13 +5,16 @@
 
 mod config;
 mod error;
+mod filter;
 mod handle;
+mod load;
 mod registry;
 mod router;
 mod slot;
 
 pub use config::{BackendConfig, Config, Route, Target};
 pub use error::{LoadError, Refusal, RouteError, RunError};
+pub use filter::{Enforces, Healthy, TargetFilter};
 pub use handle::Handle;
 pub use registry::Registry;
 pub use router::{InstanceStatus, Plan, Router};

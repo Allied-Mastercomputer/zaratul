@@ -1,15 +1,22 @@
-//! The router: instances made from configuration, requests planned onto them and run.
+//! The router: requests planned onto configured instances (route, filters, fallback) and run on them.
 
 use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::mpsc;
 use std::thread;
 
-use am_backend_proto::{Alias, Cancel, Capabilities, Env, Event, Exit, Health, InstanceId, Report, Request, Run};
+use am_backend_proto::{
+    Alias, Cancel, Capabilities, Env, Event, Exit, Health, Instance, InstanceId, Report, Request, Run,
+};
 
 use crate::config::{Config, Route};
-use crate::slot::{Place, Slot};
+use crate::filter::{first_refusal, Enforces, Healthy, TargetFilter};
+use crate::load::load;
+use crate::slot::{Gate, Place, Slot};
 use crate::{Handle, LoadError, Refusal, Registry, RouteError, RunError};
+
+/// How many events a started run may hold before it waits for the harness to read them.
+const EVENT_BUFFER: usize = 256;
 
 /// A request with its instance and model chosen; nothing started yet.
 #[derive(Debug, Clone, PartialEq)]
@@ -49,6 +56,7 @@ pub struct Router {
     routes: BTreeMap<Alias, Route>,
     pinned: BTreeMap<InstanceId, BTreeMap<Alias, String>>,
     pin: Option<InstanceId>,
+    filters: Vec<Box<dyn TargetFilter>>,
 }
 
 impl fmt::Debug for Router {
@@ -61,47 +69,54 @@ impl fmt::Debug for Router {
     }
 }
 
+/// Run `plan` on `instance` once a place is held.
+fn execute(
+    instance: &dyn Instance,
+    plan: &Plan,
+    cancel: &Cancel,
+    on_event: &mut dyn FnMut(Event),
+) -> Result<Report, RunError> {
+    let run = Run { request: &plan.request, instance: &plan.instance, model: &plan.model };
+    instance.run(&run, cancel, on_event).map_err(|source| RunError::Driver { instance: plan.instance.clone(), source })
+}
+
+/// Take a place on `gate` (or use `place`) and run; cancelled while waiting ends cancelled.
+fn execute_in_place(
+    instance: &dyn Instance,
+    gate: &Gate,
+    place: Option<Place>,
+    plan: &Plan,
+    cancel: &Cancel,
+    on_event: &mut dyn FnMut(Event),
+) -> Result<Report, RunError> {
+    let Some(_place) = place.or_else(|| gate.take(cancel)) else {
+        return Ok(Report::new(Exit::Cancelled));
+    };
+    execute(instance, plan, cancel, on_event)
+}
+
 impl Router {
-    /// Make every configured instance with its driver and check the routes.
+    /// Make every configured instance with its driver and check the routes; targets must be healthy and able to
+    /// enforce the request's policy.
     ///
     /// # Errors
     /// An unknown driver or instance, an empty model, `max_concurrent = 0`, or settings a driver refuses.
     pub fn new(registry: &Registry, config: Config, env: &Env) -> Result<Router, LoadError> {
-        let mut slots = BTreeMap::new();
-        let mut pinned = BTreeMap::new();
-        for (id, backend) in config.backends {
-            let Some(driver) = registry.get(&backend.driver) else {
-                return Err(LoadError::UnknownDriver {
-                    instance: id,
-                    driver: backend.driver,
-                    known: registry.kinds().join(", "),
-                });
-            };
-            if backend.max_concurrent == Some(0) {
-                return Err(LoadError::ZeroConcurrency(id));
-            }
-            if let Some((alias, _)) = backend.aliases.iter().find(|(_, m)| m.is_empty()) {
-                return Err(LoadError::EmptyModel { at: format!("backends.{id}.aliases.{alias}") });
-            }
-            let instance = driver
-                .create(id.clone(), &backend.settings, env)
-                .map_err(|source| LoadError::Driver { instance: id.clone(), source })?;
-            pinned.insert(id.clone(), backend.aliases);
-            slots.insert(id, Slot::new(instance, backend.max_concurrent));
-        }
-        for (alias, route) in &config.models {
-            for (i, target) in route.targets().enumerate() {
-                if !slots.contains_key(&target.backend) {
-                    return Err(LoadError::UnknownInstance { alias: alias.clone(), instance: target.backend.clone() });
-                }
-                if target.model.is_empty() {
-                    let at =
-                        if i == 0 { format!("models.{alias}") } else { format!("models.{alias}.fallback.{}", i - 1) };
-                    return Err(LoadError::EmptyModel { at });
-                }
-            }
-        }
-        Ok(Router { slots, routes: config.models, pinned, pin: None })
+        let loaded = load(registry, config, env)?;
+        Ok(Router {
+            slots: loaded.slots,
+            routes: loaded.routes,
+            pinned: loaded.pinned,
+            pin: None,
+            filters: vec![Box::new(Healthy), Box::new(Enforces)],
+        })
+    }
+
+    /// The same also refusing targets `filter` refuses (checked after the router's own filters).
+    #[must_use]
+    pub fn with_filter(mut self, filter: impl TargetFilter + 'static) -> Router {
+        self.filters.push(Box::new(filter));
+        self
     }
 
     /// Send every alias to `instance`, with the models of its `aliases` table and no fallback (a harness's
@@ -112,11 +127,8 @@ impl Router {
     pub fn pin(&mut self, instance: Option<InstanceId>) -> Result<(), RouteError> {
         if let Some(id) = &instance {
             if !self.slots.contains_key(id) {
-                let alias = Alias::new("pin").unwrap_or_else(|e| unreachable!("{e}"));
-                return Err(RouteError::Refused {
-                    alias,
-                    refusals: vec![(id.clone(), Refusal::Unhealthy("not configured under [backends]".into()))],
-                });
+                let known = self.slots.keys().map(InstanceId::as_str).collect::<Vec<_>>().join(", ");
+                return Err(RouteError::UnknownInstance { instance: id.clone(), known });
             }
         }
         self.pin = instance;
@@ -150,41 +162,34 @@ impl Router {
         self.slots.values().for_each(Slot::refresh);
     }
 
-    /// Choose the instance and model for `request`: the first target of its alias that is healthy and can enforce
-    /// its policy.
+    /// The (instance, model) targets of `alias`, in the order they are tried.
+    fn targets(&self, alias: &Alias) -> Result<Vec<(InstanceId, String)>, RouteError> {
+        if let Some(pin) = &self.pin {
+            let model = self.pinned.get(pin).and_then(|m| m.get(alias)).cloned();
+            return model
+                .map(|m| vec![(pin.clone(), m)])
+                .ok_or_else(|| RouteError::UnpinnedAlias { instance: pin.clone(), alias: alias.clone() });
+        }
+        let Some(route) = self.routes.get(alias) else {
+            let known = self.routes.keys().map(Alias::as_str).collect::<Vec<_>>().join(", ");
+            return Err(RouteError::UnknownAlias { alias: alias.clone(), known });
+        };
+        Ok(route.targets().map(|t| (t.backend.clone(), t.model.clone())).collect())
+    }
+
+    /// Choose the instance and model for `request`: the first target of its alias no filter refuses.
     ///
     /// # Errors
     /// The alias has no route, or every target refused (each named with its reason).
     pub fn plan(&self, request: Request) -> Result<Plan, RouteError> {
         let alias = request.alias.clone();
-        let targets: Vec<(InstanceId, String)> = if let Some(pin) = &self.pin {
-            let model = self.pinned.get(pin).and_then(|m| m.get(&alias)).cloned();
-            let Some(model) = model else {
-                return Err(RouteError::UnpinnedAlias { instance: pin.clone(), alias });
-            };
-            vec![(pin.clone(), model)]
-        } else {
-            let Some(route) = self.routes.get(&alias) else {
-                let known = self.routes.keys().map(Alias::as_str).collect::<Vec<_>>().join(", ");
-                return Err(RouteError::UnknownAlias { alias, known });
-            };
-            route.targets().map(|t| (t.backend.clone(), t.model.clone())).collect()
-        };
         let mut refusals = Vec::new();
-        for (id, model) in targets {
+        for (id, model) in self.targets(&alias)? {
             let Some(slot) = self.slots.get(&id) else { continue };
-            let health = slot.health();
-            if !health.usable() {
-                let why = health.detail.unwrap_or_else(|| "not usable".to_string());
-                refusals.push((id, Refusal::Unhealthy(why)));
-                continue;
+            match first_refusal(&self.filters, slot, &request) {
+                Some(refusal) => refusals.push((id, refusal)),
+                None => return Ok(Plan { request, instance: id, model, passed_over: refusals }),
             }
-            let unmet = slot.instance.capabilities().unmet(&request.policy);
-            if !unmet.is_empty() {
-                refusals.push((id, Refusal::Unmet(unmet)));
-                continue;
-            }
-            return Ok(Plan { request, instance: id, model, passed_over: refusals });
         }
         Err(RouteError::Refused { alias, refusals })
     }
@@ -199,16 +204,11 @@ impl Router {
     /// The driver could not start the run or its pipes failed.
     pub fn run(&self, plan: &Plan, cancel: &Cancel, on_event: &mut dyn FnMut(Event)) -> Result<Report, RunError> {
         let slot = self.slot(plan);
-        let Some(_place) = slot.gate.take(cancel) else {
-            return Ok(Report::new(Exit::Cancelled));
-        };
-        let run = Run { request: &plan.request, instance: &plan.instance, model: &plan.model };
-        slot.instance
-            .run(&run, cancel, on_event)
-            .map_err(|source| RunError::Driver { instance: plan.instance.clone(), source })
+        execute_in_place(slot.instance.as_ref(), &slot.gate, None, plan, cancel, on_event)
     }
 
-    /// Start `plan` on its own thread; it waits there for a free place on its instance.
+    /// Start `plan` on its own thread; it waits there for a free place on its instance. Its events wait for the
+    /// harness once 256 are unread; [`Handle::wait`] drops the unread ones.
     #[must_use]
     pub fn start(&self, plan: Plan) -> Handle {
         self.spawn(plan, None)
@@ -230,20 +230,13 @@ impl Router {
         let instance = slot.instance.clone();
         let gate = slot.gate.clone();
         let cancel = Cancel::new();
-        let (tx, rx) = mpsc::channel();
+        let (tx, rx) = mpsc::sync_channel(EVENT_BUFFER);
         let id = plan.instance.clone();
         let thread_cancel = cancel.clone();
         let thread = thread::spawn(move || {
-            let place = place.or_else(|| gate.take(&thread_cancel));
-            let Some(_place) = place else {
-                return Ok(Report::new(Exit::Cancelled));
-            };
-            let run = Run { request: &plan.request, instance: &plan.instance, model: &plan.model };
-            instance
-                .run(&run, &thread_cancel, &mut |e| {
-                    let _ = tx.send(e);
-                })
-                .map_err(|source| RunError::Driver { instance: plan.instance.clone(), source })
+            execute_in_place(instance.as_ref(), &gate, place, &plan, &thread_cancel, &mut |e| {
+                let _ = tx.send(e);
+            })
         });
         Handle { instance: id, events: rx, cancel, thread }
     }

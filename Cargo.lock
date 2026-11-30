@@ -50,6 +50,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "am-driver-dsh"
+version = "0.0.0"
+dependencies = [
+ "am-backend-process",
+ "am-backend-proto",
+ "am-backend-testkit",
+ "serde_json",
+]
+
+[[package]]
 name = "bitflags"
 version = "2.13.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"

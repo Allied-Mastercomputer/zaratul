@@ -62,6 +62,14 @@ pub enum RouteError {
         /// The aliases configured.
         known: String,
     },
+    /// An instance not configured under `[backends]`.
+    #[error("no backend {instance} under [backends] (known: {known})")]
+    UnknownInstance {
+        /// The instance.
+        instance: InstanceId,
+        /// The instances configured.
+        known: String,
+    },
     /// The pinned instance has no model for the alias.
     #[error("backends.{instance}.aliases has no model for alias {alias}")]
     UnpinnedAlias {

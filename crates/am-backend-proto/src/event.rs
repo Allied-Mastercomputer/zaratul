@@ -53,6 +53,8 @@ pub enum Event {
     },
     /// A tool call: the [`crate::Tool`] name when the program's tool maps onto one, else the program's own name.
     ToolCall {
+        /// The program's id for the call, pairing it with its result.
+        id: Option<String>,
         /// The tool.
         name: String,
         /// Its input as the program gave it.
@@ -60,6 +62,8 @@ pub enum Event {
     },
     /// A tool's answer.
     ToolResult {
+        /// The id of the call it answers.
+        id: Option<String>,
         /// The tool failed or was refused.
         error: bool,
         /// Its output.

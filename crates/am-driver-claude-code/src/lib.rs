@@ -18,9 +18,12 @@ use am_backend_process::{
 };
 use am_backend_proto::{
     Cancel, Capabilities, Deny, Driver, DriverError, Env, Event, Grant, Health, Instance, InstanceId, Report, Run,
-    Settings,
+    Settings, SettingsReader,
 };
 use serde_json::Value;
+
+/// The driver kind configuration names.
+pub const KIND: &str = "claude-code";
 
 /// The driver; starts programs through its runner.
 #[derive(Debug, Clone)]
@@ -48,28 +51,15 @@ impl ClaudeCode {
     }
 }
 
-fn settings_error(id: &InstanceId, message: impl Into<String>) -> DriverError {
-    DriverError::Settings { instance: id.to_string(), message: message.into() }
-}
-
 impl Driver for ClaudeCode {
     fn kind(&self) -> &'static str {
-        "claude-code"
+        KIND
     }
 
     fn create(&self, id: InstanceId, settings: &Settings, env: &Env) -> Result<Arc<dyn Instance>, DriverError> {
-        let mut exe = None;
-        for (key, value) in settings {
-            match key.as_str() {
-                "executable" => {
-                    let Some(path) = value.as_str().filter(|s| !s.is_empty()) else {
-                        return Err(settings_error(&id, "executable must be a path"));
-                    };
-                    exe = Some(PathBuf::from(path));
-                }
-                other => return Err(settings_error(&id, format!("unknown key {other} (known: executable)"))),
-            }
-        }
+        let mut reader = SettingsReader::new(&id, settings);
+        let exe = reader.path("executable")?;
+        reader.finish()?;
         let exe = exe.or_else(|| find_executable(env, "claude"));
         Ok(Arc::new(ClaudeInstance { id, exe, env: env.clone(), runner: self.runner.clone() }))
     }
@@ -85,6 +75,10 @@ pub struct ClaudeInstance {
 }
 
 impl ClaudeInstance {
+    fn missing(&self) -> String {
+        format!("no claude executable: set executable under [backends.{}] or put claude on PATH", self.id)
+    }
+
     /// The command line of `run` with the program at `exe`.
     #[must_use]
     pub fn command(exe: &Path, run: &Run<'_>) -> Vec<String> {
@@ -157,19 +151,27 @@ impl Instance for ClaudeInstance {
     }
 
     fn kind(&self) -> &'static str {
-        "claude-code"
+        KIND
     }
 
     fn capabilities(&self) -> Capabilities {
-        Capabilities { list_models: false, ..Capabilities::all() }
+        Capabilities {
+            tool_allow_list: true,
+            path_guard: true,
+            turn_cap: true,
+            streaming: true,
+            usage: true,
+            cost: true,
+            resume: true,
+            mcp: true,
+            cancel: true,
+            list_models: false,
+        }
     }
 
     fn health(&self) -> Health {
         match &self.exe {
-            None => Health::missing(format!(
-                "no claude executable: set executable under [backends.{}] or put claude on PATH",
-                self.id
-            )),
+            None => Health::missing(self.missing()),
             Some(exe) => match version(self.runner.as_ref(), exe, &self.env) {
                 Some(v) => Health::installed(Some(v)),
                 None => {
@@ -181,10 +183,7 @@ impl Instance for ClaudeInstance {
 
     fn run(&self, run: &Run<'_>, cancel: &Cancel, on_event: &mut dyn FnMut(Event)) -> Result<Report, DriverError> {
         let Some(exe) = &self.exe else {
-            return Err(DriverError::NotInstalled(format!(
-                "no claude executable: set executable under [backends.{}] or put claude on PATH",
-                self.id
-            )));
+            return Err(DriverError::NotInstalled(self.missing()));
         };
         let scratch = &run.request.scratch;
         fresh_folder(scratch).map_err(|source| DriverError::Io {

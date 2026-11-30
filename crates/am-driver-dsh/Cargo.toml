@@ -1,0 +1,19 @@
+[package]
+name = "am-driver-dsh"
+description = "The DeepSeek Harness driver: a run is one dsh headless with the policy enforced by a generated plugin"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[dependencies]
+am-backend-process = { path = "../am-backend-process" }
+am-backend-proto = { path = "../am-backend-proto" }
+serde_json.workspace = true
+
+[dev-dependencies]
+am-backend-testkit = { path = "../am-backend-testkit" }
+
+[lints]
+workspace = true
