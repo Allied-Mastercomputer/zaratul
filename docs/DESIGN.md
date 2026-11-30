@@ -187,7 +187,7 @@ Licences are checked per source before any code is copied, and credited in the f
   taplo, cargo-deny, names), licences, README, this design.
 - [x] Z1 `am-backend-proto` and `am-backend-testkit` (fake driver, conformance suite skeleton).
 - [x] Z2 `am-backend-router`: registry, config and validation, plan/start/wait/cancel, concurrency limit, fallback, health.
-- [ ] Z3 `am-backend-process` and `am-driver-claude-code` with recorded-stream fixtures.
+- [x] Z3 `am-backend-process` and `am-driver-claude-code` with recorded-stream fixtures.
 - [ ] Z4 `am-driver-dsh` with fixtures.
 - [ ] Z5 First tag `v0.1.0`; a host harness moves onto it (its own plan), outputs unchanged.
 - [ ] Z6 `am-backend-session`: multi-turn, cancel, resume, switch and handoff, delegate.
