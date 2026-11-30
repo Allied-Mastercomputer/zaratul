@@ -12,6 +12,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "am-backend-router"
+version = "0.0.0"
+dependencies = [
+ "am-backend-proto",
+ "am-backend-testkit",
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
 name = "am-backend-testkit"
 version = "0.0.0"
 dependencies = [

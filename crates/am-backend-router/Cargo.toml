@@ -1,0 +1,20 @@
+[package]
+name = "am-backend-router"
+description = "Several model backends at once: drivers by kind, instances from configuration, requests routed by alias"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[dependencies]
+am-backend-proto = { path = "../am-backend-proto" }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+am-backend-testkit = { path = "../am-backend-testkit" }
+
+[lints]
+workspace = true
