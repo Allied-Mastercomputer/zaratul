@@ -151,7 +151,7 @@ fn spawn(cmd: &Cmd) -> io::Result<(Child, Option<StdinWriter>)> {
 }
 
 /// Stop the child and every process of its group (a program's own children keep its pipes open otherwise).
-fn kill(child: &mut Child) {
+pub(crate) fn kill(child: &mut Child) {
     #[cfg(unix)]
     {
         let pid = rustix::process::Pid::from_child(child);
@@ -191,7 +191,7 @@ pub(crate) fn should_stop(deadline: Option<Instant>, cancel: Option<&Cancel>) ->
     }
 }
 
-fn exit_of(status: std::process::ExitStatus) -> Exit {
+pub(crate) fn exit_of(status: std::process::ExitStatus) -> Exit {
     if let Some(code) = status.code() {
         return Exit::Code(code);
     }

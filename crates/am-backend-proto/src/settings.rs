@@ -50,6 +50,18 @@ impl<'a> SettingsReader<'a> {
         Ok(self.string(key)?.map(PathBuf::from))
     }
 
+    /// The yes/no of `key`, when set.
+    ///
+    /// # Errors
+    /// The value is not a boolean.
+    pub fn boolean(&mut self, key: &'static str) -> Result<Option<bool>, DriverError> {
+        match self.take(key) {
+            None => Ok(None),
+            Some(Value::Bool(b)) => Ok(Some(*b)),
+            Some(_) => Err(self.error(format!("{key} must be true or false"))),
+        }
+    }
+
     /// The texts of `key` (empty when unset).
     ///
     /// # Errors

@@ -191,10 +191,30 @@ Licences are checked per source before any code is copied, and credited in the f
 - [x] Z4 `am-driver-dsh` with fixtures.
 - [ ] Z5 First tag `v0.1.0`; a host harness moves onto it (its own plan), outputs unchanged.
 - [x] Z6 `am-backend-session`: multi-turn, cancel, resume, switch and handoff, delegate.
-- [ ] Z7 `am-driver-acp`.
+- [x] Z7 `am-driver-acp`.
 - [ ] Later: `am-driver-http` with zaratul's own tool loop.
 
-## 11. Decisions
+## 11. Architecture
+
+Layers, inner to outer: `am-backend-proto` (types and ports, no IO) ← `am-backend-process` (subprocess plumbing) and
+`am-backend-router` ← `am-backend-session` ← the driver crates, which depend on proto and process only. A harness
+links the router (and the session layer when it chats) and the drivers it wants; nothing depends on a harness.
+
+| Element | Pattern | Why |
+|---|---|---|
+| `Driver` → `Instance` | Abstract Factory | a driver makes configured instances; several per driver |
+| `Registry` | Registry, Open/Closed | a new driver is registered, never matched by name |
+| `Instance`, `Conversational`, `ProcessRunner`, `DuplexRunner`, `TranscriptSource`, `TokenEstimator` | Ports (Dependency Inversion), small traits (Interface Segregation) | the core owns the abstractions; one-shot drivers implement no conversation trait |
+| `Router::plan` with `TargetFilter`s | Chain of Responsibility | health and policy checks are filters; a harness adds its own |
+| `StreamParser` + `run_streamed` | Template Method | the run loop is shared; each driver parses its own stream |
+| `AcpRun` | State machine, sans-IO | the protocol is tested line by line without a process |
+| `PermissionResolver`, `TransitionPolicy` | Strategy / Policy object | decisions are pure and swappable |
+| `HandoffBuilder`, `Request::new`, `Env`, `FakeInstance` | Builder | values assembled step by step |
+| `Sessions` | Facade | open, turn, switch, delegate, close in one place |
+| `Place`, the turn lease | RAII guard | a run's slot and a session's turn are released on every path |
+| `FakeDriver`, `FakeRunner`, `FakeDuplexRunner` + the conformance suite | Test doubles, Liskov check | every driver passes the same cases as the fake |
+
+## 12. Decisions
 
 - `Policy` tools are one closed enum (Read, Write, Edit, Grep, Glob, Bash, WebSearch, WebFetch); each driver maps it
   onto its program's tool names. A harness never names a program's tools.

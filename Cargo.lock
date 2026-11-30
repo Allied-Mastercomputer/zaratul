@@ -52,6 +52,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "am-driver-acp"
+version = "0.0.0"
+dependencies = [
+ "am-backend-process",
+ "am-backend-proto",
+ "am-backend-testkit",
+ "serde_json",
+]
+
+[[package]]
 name = "am-driver-claude-code"
 version = "0.0.0"
 dependencies = [

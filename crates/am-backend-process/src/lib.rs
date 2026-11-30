@@ -3,11 +3,13 @@
 //! ([`child_env`]), the run's scratch folder ([`fresh_folder`]), and [`run_streamed`], which starts a command
 //! and turns its stdout into events and a report with the driver's [`StreamParser`].
 
+mod duplex;
 mod fake;
 mod find;
 mod runner;
 mod streamed;
 
+pub use duplex::{Duplex, DuplexRunner, FakeDuplexRunner, Received, Reply, Responder};
 pub use fake::{FakeProgram, FakeRunner};
 pub use find::{child_env, find_executable, fresh_folder, version};
 pub use runner::{Cmd, Output, ProcessRunner, Streamed, SystemRunner};
