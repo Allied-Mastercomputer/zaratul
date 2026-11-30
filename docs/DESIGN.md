@@ -42,24 +42,24 @@ Non-goals:
 
 ## 3. Crates
 
-All crates are `zaratul-*`, MIT OR Apache-2.0, no application named (the gate's `names` check).
+All crates are `am-*` like the other shared families, MIT OR Apache-2.0, no application named (the gate's `names` check).
 
 | Crate | Holds | Depends on |
 |---|---|---|
-| `zaratul-proto` | types only: `Request`, `Policy`, `Tool`, `Grant`, `Deny`, `Event`, `Usage`, `Report`, `Exit`, `Capabilities`, `Need`, `Health`, `InstanceId`, `Alias`, errors; the `Driver` and `Instance` traits | serde, thiserror |
-| `zaratul-router` | `Registry` (drivers by kind), `Config` (serde section the harness embeds), `Router` (instances opened lazily, route alias → instance + model, capability check, fallback, per-instance concurrency limit), `Handle` for a started run (events, cancel, wait) | proto |
-| `zaratul-process` | plumbing shared by subprocess drivers: find the executable, a minimal child environment, scratch folders per run, line-stream parsing with a `StreamParser` trait, timeout and kill | proto |
-| `zaratul-driver-claude-code` | `claude -p --output-format stream-json`: flags and settings from the policy, stream parser, report | proto, process |
-| `zaratul-driver-dsh` | `dsh headless --json`: profile, per-run overlay with provider/model and a policy plugin, stream parser | proto, process |
-| `zaratul-driver-acp` | any Agent Client Protocol agent over stdio (Gemini CLI, Goose, OpenCode, Kiro, Claude Code and Codex through their ACP adapters) | proto, process, agent-client-protocol |
-| `zaratul-testkit` | `FakeDriver` (scripted events, failures, delays), the conformance suite every driver runs, recorded-stream fixtures | proto, router |
-| `zaratul-session` (Z6) | multi-turn sessions over the router: bind, switch, handoff, delegate | proto, router |
-| `zaratul-driver-http` (later) | a provider API driven by zaratul's own tool loop, tools enforcing the policy themselves | proto, an HTTP client |
+| `am-backend-proto` | types only: `Request`, `Policy`, `Tool`, `Grant`, `Deny`, `Event`, `Usage`, `Report`, `Exit`, `Capabilities`, `Need`, `Health`, `InstanceId`, `Alias`, errors; the `Driver` and `Instance` traits | serde, thiserror |
+| `am-backend-router` | `Registry` (drivers by kind), `Config` (serde section the harness embeds), `Router` (instances opened lazily, route alias → instance + model, capability check, fallback, per-instance concurrency limit), `Handle` for a started run (events, cancel, wait) | proto |
+| `am-backend-process` | plumbing shared by subprocess drivers: find the executable, a minimal child environment, scratch folders per run, line-stream parsing with a `StreamParser` trait, timeout and kill | proto |
+| `am-driver-claude-code` | `claude -p --output-format stream-json`: flags and settings from the policy, stream parser, report | proto, process |
+| `am-driver-dsh` | `dsh headless --json`: profile, per-run overlay with provider/model and a policy plugin, stream parser | proto, process |
+| `am-driver-acp` | any Agent Client Protocol agent over stdio (Gemini CLI, Goose, OpenCode, Kiro, Claude Code and Codex through their ACP adapters) | proto, process, agent-client-protocol |
+| `am-backend-testkit` | `FakeDriver` (scripted events, failures, delays), the conformance suite every driver runs, recorded-stream fixtures | proto, router |
+| `am-backend-session` (Z6) | multi-turn sessions over the router: bind, switch, handoff, delegate | proto, router |
+| `am-driver-http` (later) | a provider API driven by zaratul's own tool loop, tools enforcing the policy themselves | proto, an HTTP client |
 
 ## 4. API sketch
 
 ```rust
-// zaratul-proto
+// am-backend-proto
 pub trait Driver: Send + Sync {
     fn kind(&self) -> &'static str;                       // "claude-code", "dsh", "acp"
     fn create(&self, id: InstanceId, settings: &toml::Table, env: &Env) -> Result<Box<dyn Instance>, DriverError>;
@@ -94,7 +94,7 @@ pub struct Report {
     pub raw: Option<Value>,                               // the program's own final record, kept verbatim for the harness's logs
 }
 
-// zaratul-router
+// am-backend-router
 let registry = Registry::new().with(ClaudeCode::driver()).with(Dsh::driver()).with(Acp::driver());
 let router = Router::new(registry, config, env)?;     // validates: unknown driver, instance or alias is an error
 let plan = router.plan(&request)?;                     // instance + model chosen, policy checked; nothing started
@@ -109,7 +109,7 @@ no process environment of their own.
 
 ## 5. Configuration
 
-The harness embeds one section in its own config file and passes it as `zaratul_router::Config`:
+The harness embeds one section in its own config file and passes it as `am_backend_router::Config`:
 
 ```toml
 [backends.claude]
@@ -160,7 +160,7 @@ An override (`every alias on instance X`) exists for a harness's `--backend` fla
 - Unit: proto types, config validation, policy → flags/overlay rendering per driver (snapshots).
 - Recorded streams: real `claude`/`dsh`/ACP outputs saved as fixtures; parsers must turn them into the expected
   events and report byte-for-byte.
-- Conformance suite in `zaratul-testkit`: every driver passes the same cases (stream order, usage replace by call
+- Conformance suite in `am-backend-testkit`: every driver passes the same cases (stream order, usage replace by call
   id, timeout, cancel, crash, refusal of an unmet policy) against a fake program.
 - Router: two aliases on two fake instances in one run, concurrency limit, fallback filtered by capabilities, a down
   instance refused before start.
@@ -184,14 +184,14 @@ Licences are checked per source before any code is copied, and credited in the f
 
 - [ ] Z0 Repo and gate: workspace, flake (`nix flake check`: fmt, clippy pedantic, doc, tests, snapshots, ast-grep,
   taplo, cargo-deny, names), licences, README, this design.
-- [ ] Z1 `zaratul-proto` and `zaratul-testkit` (fake driver, conformance suite skeleton).
-- [ ] Z2 `zaratul-router`: registry, config and validation, plan/start/wait/cancel, concurrency limit, fallback, health.
-- [ ] Z3 `zaratul-process` and `zaratul-driver-claude-code` with recorded-stream fixtures.
-- [ ] Z4 `zaratul-driver-dsh` with fixtures.
+- [ ] Z1 `am-backend-proto` and `am-backend-testkit` (fake driver, conformance suite skeleton).
+- [ ] Z2 `am-backend-router`: registry, config and validation, plan/start/wait/cancel, concurrency limit, fallback, health.
+- [ ] Z3 `am-backend-process` and `am-driver-claude-code` with recorded-stream fixtures.
+- [ ] Z4 `am-driver-dsh` with fixtures.
 - [ ] Z5 First tag `v0.1.0`; a host harness moves onto it (its own plan), outputs unchanged.
-- [ ] Z6 `zaratul-session`: multi-turn, cancel, resume, switch and handoff, delegate.
-- [ ] Z7 `zaratul-driver-acp`.
-- [ ] Later: `zaratul-driver-http` with zaratul's own tool loop.
+- [ ] Z6 `am-backend-session`: multi-turn, cancel, resume, switch and handoff, delegate.
+- [ ] Z7 `am-driver-acp`.
+- [ ] Later: `am-driver-http` with zaratul's own tool loop.
 
 ## 11. Open questions
 
