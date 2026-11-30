@@ -5,6 +5,7 @@
 
 mod cancel;
 mod capabilities;
+mod conversation;
 mod driver;
 mod env;
 mod event;
@@ -17,6 +18,7 @@ mod settings;
 
 pub use cancel::Cancel;
 pub use capabilities::{Capabilities, Need};
+pub use conversation::{Conversational, SelectionTransition};
 pub use driver::{Driver, DriverError, Instance, ModelInfo, Settings};
 pub use env::Env;
 pub use event::{Event, Usage, UsageTally};

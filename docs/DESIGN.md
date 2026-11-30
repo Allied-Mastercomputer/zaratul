@@ -190,7 +190,7 @@ Licences are checked per source before any code is copied, and credited in the f
 - [x] Z3 `am-backend-process` and `am-driver-claude-code` with recorded-stream fixtures.
 - [x] Z4 `am-driver-dsh` with fixtures.
 - [ ] Z5 First tag `v0.1.0`; a host harness moves onto it (its own plan), outputs unchanged.
-- [ ] Z6 `am-backend-session`: multi-turn, cancel, resume, switch and handoff, delegate.
+- [x] Z6 `am-backend-session`: multi-turn, cancel, resume, switch and handoff, delegate.
 - [ ] Z7 `am-driver-acp`.
 - [ ] Later: `am-driver-http` with zaratul's own tool loop.
 

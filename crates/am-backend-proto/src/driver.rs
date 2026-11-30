@@ -7,7 +7,7 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use crate::{Cancel, Capabilities, Env, Event, Health, InstanceId, Report, Run};
+use crate::{Cancel, Capabilities, Conversational, Env, Event, Health, InstanceId, Report, Run};
 
 /// An instance's own settings: its configuration section without the router's keys (`driver`, `max_concurrent`).
 pub type Settings = Map<String, Value>;
@@ -92,6 +92,11 @@ pub trait Instance: Send + Sync {
     /// The program failed to list them.
     fn models(&self) -> Result<Vec<ModelInfo>, DriverError> {
         Ok(Vec::new())
+    }
+
+    /// How it carries a conversation across runs; `None` when every run starts afresh.
+    fn conversational(&self) -> Option<&dyn Conversational> {
+        None
     }
 
     /// Run `run` to its end, handing each event to `on_event` as it comes. The run stops with

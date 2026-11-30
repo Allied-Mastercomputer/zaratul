@@ -9,7 +9,7 @@ use am_backend_proto::{
     Alias, Cancel, Capabilities, Env, Event, Exit, Health, Instance, InstanceId, Report, Request, Run,
 };
 
-use crate::config::{Config, Route};
+use crate::config::{Config, Route, Target};
 use crate::filter::{first_refusal, Enforces, Healthy, TargetFilter};
 use crate::load::load;
 use crate::slot::{Gate, Place, Slot};
@@ -192,6 +192,35 @@ impl Router {
             }
         }
         Err(RouteError::Refused { alias, refusals })
+    }
+
+    /// Plan `request` on `target` only (a session bound to it), through the same filters.
+    ///
+    /// # Errors
+    /// The instance is not configured, or a filter refused it.
+    pub fn plan_on(&self, request: Request, target: &Target) -> Result<Plan, RouteError> {
+        let Some(slot) = self.slots.get(&target.backend) else {
+            let known = self.slots.keys().map(InstanceId::as_str).collect::<Vec<_>>().join(", ");
+            return Err(RouteError::UnknownInstance { instance: target.backend.clone(), known });
+        };
+        match first_refusal(&self.filters, slot, &request) {
+            Some(refusal) => Err(RouteError::Refused {
+                alias: request.alias.clone(),
+                refusals: vec![(target.backend.clone(), refusal)],
+            }),
+            None => Ok(Plan {
+                request,
+                instance: target.backend.clone(),
+                model: target.model.clone(),
+                passed_over: Vec::new(),
+            }),
+        }
+    }
+
+    /// The instance `id`, when configured.
+    #[must_use]
+    pub fn instance(&self, id: &InstanceId) -> Option<&dyn Instance> {
+        self.slots.get(id).map(|s| s.instance.as_ref())
     }
 
     fn slot(&self, plan: &Plan) -> &Slot {

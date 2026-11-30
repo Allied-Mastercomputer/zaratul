@@ -1,0 +1,21 @@
+[package]
+name = "am-backend-session"
+description = "Conversations over the router: a session bound to an instance, model switches with a transition policy, handoff of the history, delegation"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[dependencies]
+am-backend-proto = { path = "../am-backend-proto" }
+am-backend-router = { path = "../am-backend-router" }
+serde.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+am-backend-testkit = { path = "../am-backend-testkit" }
+serde_json.workspace = true
+
+[lints]
+workspace = true

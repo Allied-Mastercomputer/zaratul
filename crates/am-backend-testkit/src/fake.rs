@@ -6,8 +6,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use am_backend_proto::{
-    Cancel, Capabilities, Driver, DriverError, Env, Event, Exit, Health, Instance, InstanceId, ModelInfo, Policy,
-    Report, Run, Settings, UsageTally,
+    Cancel, Capabilities, Conversational, Driver, DriverError, Env, Event, Exit, Health, Instance, InstanceId,
+    ModelInfo, Policy, Report, ResumeToken, Run, SelectionTransition, Settings, UsageTally,
 };
 
 use crate::conformance::{Behaviour, Fixture};
@@ -41,6 +41,8 @@ pub struct SeenRun {
     pub alias: String,
     /// The model it was routed to.
     pub model: String,
+    /// The resume token it was given.
+    pub resume: Option<String>,
     /// The request's policy.
     pub policy: Policy,
 }
@@ -53,6 +55,7 @@ pub struct FakeInstance {
     health: Health,
     models: Vec<ModelInfo>,
     script: Vec<Step>,
+    conversation: Option<SelectionTransition>,
     seen: Arc<Mutex<Vec<SeenRun>>>,
 }
 
@@ -66,6 +69,7 @@ impl FakeInstance {
             health: Health::installed(Some("fake".into())),
             models: Vec::new(),
             script: vec![Step::Emit(Event::Text { text: "ok".into() }), Step::Exit(Exit::Code(0))],
+            conversation: None,
             seen: Arc::default(),
         }
     }
@@ -98,17 +102,27 @@ impl FakeInstance {
         self
     }
 
+    /// The same carrying conversations: each run reports the resume token `<id>-<n>`, and a model change takes
+    /// `transition`.
+    #[must_use]
+    pub fn conversational(mut self, transition: SelectionTransition) -> FakeInstance {
+        self.conversation = Some(transition);
+        self
+    }
+
     /// The runs given so far, in order.
     #[must_use]
     pub fn runs(&self) -> Vec<SeenRun> {
         self.seen.lock().unwrap_or_else(PoisonError::into_inner).clone()
     }
 
-    fn report(run: &Run<'_>, exit: Exit, tally: &UsageTally) -> Report {
+    fn report(&self, run: &Run<'_>, exit: Exit, tally: &UsageTally) -> Report {
+        let n = self.seen.lock().unwrap_or_else(PoisonError::into_inner).len();
         Report {
             turns: Some(tally.calls().max(1)),
             usage: tally.total(),
             model: Some(run.model.to_string()),
+            resume: self.conversation.map(|_| ResumeToken(format!("{}-{n}", self.id))),
             ..Report::new(exit)
         }
     }
@@ -135,6 +149,10 @@ impl Instance for FakeInstance {
         Ok(self.models.clone())
     }
 
+    fn conversational(&self) -> Option<&dyn Conversational> {
+        self.conversation.is_some().then_some(self as &dyn Conversational)
+    }
+
     fn run(&self, run: &Run<'_>, cancel: &Cancel, on_event: &mut dyn FnMut(Event)) -> Result<Report, DriverError> {
         let request = run.request;
         self.seen.lock().unwrap_or_else(PoisonError::into_inner).push(SeenRun {
@@ -142,6 +160,7 @@ impl Instance for FakeInstance {
             prompt: request.prompt.clone(),
             alias: request.alias.to_string(),
             model: run.model.to_string(),
+            resume: request.resume.as_ref().map(|t| t.0.clone()),
             policy: request.policy.clone(),
         });
         let deadline = request.timeout.map(|t| Instant::now() + t);
@@ -157,7 +176,7 @@ impl Instance for FakeInstance {
         let mut tally = UsageTally::default();
         for step in &self.script {
             if let Some(exit) = stop() {
-                return Ok(Self::report(run, exit, &tally));
+                return Ok(self.report(run, exit, &tally));
             }
             match step {
                 Step::Emit(event) => {
@@ -168,22 +187,32 @@ impl Instance for FakeInstance {
                     let end = Instant::now() + *d;
                     while Instant::now() < end {
                         if let Some(exit) = stop() {
-                            return Ok(Self::report(run, exit, &tally));
+                            return Ok(self.report(run, exit, &tally));
                         }
                         thread::sleep(TICK);
                     }
                 }
                 Step::Hang => loop {
                     if let Some(exit) = stop() {
-                        return Ok(Self::report(run, exit, &tally));
+                        return Ok(self.report(run, exit, &tally));
                     }
                     thread::sleep(TICK);
                 },
-                Step::Exit(exit) => return Ok(Self::report(run, exit.clone(), &tally)),
+                Step::Exit(exit) => return Ok(self.report(run, exit.clone(), &tally)),
                 Step::Fail(message) => return Err(DriverError::Protocol(message.clone())),
             }
         }
-        Ok(Self::report(run, Exit::Code(0), &tally))
+        Ok(self.report(run, Exit::Code(0), &tally))
+    }
+}
+
+impl Conversational for FakeInstance {
+    fn continuation_key(&self) -> String {
+        format!("fake:instance:{}", self.id)
+    }
+
+    fn selection_transition(&self, _from_model: &str, _to_model: &str) -> SelectionTransition {
+        self.conversation.unwrap_or(SelectionTransition::CreateWithHandoff)
     }
 }
 

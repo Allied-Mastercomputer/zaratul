@@ -17,8 +17,8 @@ use am_backend_process::{
     child_env, find_executable, fresh_folder, run_streamed, version, Cmd, ProcessRunner, SystemRunner,
 };
 use am_backend_proto::{
-    Cancel, Capabilities, Deny, Driver, DriverError, Env, Event, Grant, Health, Instance, InstanceId, Report, Run,
-    Settings, SettingsReader,
+    Cancel, Capabilities, Conversational, Deny, Driver, DriverError, Env, Event, Grant, Health, Instance, InstanceId,
+    Report, Run, SelectionTransition, Settings, SettingsReader,
 };
 use serde_json::Value;
 
@@ -181,6 +181,10 @@ impl Instance for ClaudeInstance {
         }
     }
 
+    fn conversational(&self) -> Option<&dyn Conversational> {
+        Some(self)
+    }
+
     fn run(&self, run: &Run<'_>, cancel: &Cancel, on_event: &mut dyn FnMut(Event)) -> Result<Report, DriverError> {
         let Some(exe) = &self.exe else {
             return Err(DriverError::NotInstalled(self.missing()));
@@ -197,6 +201,17 @@ impl Instance for ClaudeInstance {
         }
         let mut parser = stream::ClaudeStream::default();
         run_streamed(self.runner.as_ref(), &cmd, run.request.timeout, cancel, &mut parser, on_event)
+    }
+}
+
+/// A session resumed with `--resume` takes whatever `--model` the next run passes.
+impl Conversational for ClaudeInstance {
+    fn continuation_key(&self) -> String {
+        format!("{KIND}:instance:{}", self.id)
+    }
+
+    fn selection_transition(&self, _from_model: &str, _to_model: &str) -> SelectionTransition {
+        SelectionTransition::ApplyNextTurn
     }
 }
 
