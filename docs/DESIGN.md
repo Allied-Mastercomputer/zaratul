@@ -1,0 +1,201 @@
+# zaratul: design
+
+zaratul runs model work for an agent harness across several backends at once. A harness hands it a request (a
+prompt, a model alias, a policy, a working folder) and gets back one stream of events and a typed report; which
+program or provider runs the request comes from configuration. Any harness, whatever its domain, plugs in the same
+way: it embeds zaratul's config section, builds requests, reads events.
+
+Status: plan. Nothing here is built yet; each milestone below is gated before the next starts.
+
+## 1. Goals and non-goals
+
+Goals:
+- Several backends live at once, each request routed by alias: a strong alias on one program, a cheap alias on
+  another, in the same run, in parallel.
+- One request shape and one event vocabulary, whatever runs behind them.
+- A policy the harness sets per request (tools, path grants and denials, allowed commands, turn cap) is enforced by
+  the backend or the request is refused with the reason. Never run looser than asked.
+- Adding a backend is adding a driver crate and registering it; no `match` on names anywhere.
+- Usable with no async runtime: blocking calls, std threads and channels.
+- Health per instance (installed, authenticated, version) before anything runs.
+
+Non-goals:
+- No domain knowledge: no prompts, roles, books, repos or app commands. The harness maps its roles to aliases and
+  builds the policy.
+- No automatic cost or quality router: routing is explicit configuration. Fallback exists only to a healthy instance
+  that meets the same policy.
+- No UI. A frontend reaches sessions through the harness, never through zaratul.
+- No event store: history that must survive a provider switch is handed in by the harness (§7).
+
+## 2. Words
+
+| Word | Meaning |
+|---|---|
+| driver | code that knows one kind of program or provider (`claude-code`, `dsh`, `acp`, later `http`) |
+| instance | one configured use of a driver with its own id and settings (`dsh-deepseek`, `dsh-openrouter`); several per driver |
+| alias | a name the harness uses for a model choice (`strong`, `main`, `cheap`); config maps it to instance + model |
+| request | one unit of work: prompt, alias, policy, folders, timeout, optional resume |
+| run | a request being executed by one instance; streams events, ends with a report |
+| session | several runs that share a conversation (multi-turn chat); milestone Z6 |
+| policy | what a run may do: tools, path grants/denials, commands, turn cap |
+| capabilities | what an instance can enforce or report; checked against the policy before a run starts |
+
+## 3. Crates
+
+All crates are `zaratul-*`, MIT OR Apache-2.0, no application named (the gate's `names` check).
+
+| Crate | Holds | Depends on |
+|---|---|---|
+| `zaratul-proto` | types only: `Request`, `Policy`, `Tool`, `Grant`, `Deny`, `Event`, `Usage`, `Report`, `Exit`, `Capabilities`, `Need`, `Health`, `InstanceId`, `Alias`, errors; the `Driver` and `Instance` traits | serde, thiserror |
+| `zaratul-router` | `Registry` (drivers by kind), `Config` (serde section the harness embeds), `Router` (instances opened lazily, route alias → instance + model, capability check, fallback, per-instance concurrency limit), `Handle` for a started run (events, cancel, wait) | proto |
+| `zaratul-process` | plumbing shared by subprocess drivers: find the executable, a minimal child environment, scratch folders per run, line-stream parsing with a `StreamParser` trait, timeout and kill | proto |
+| `zaratul-driver-claude-code` | `claude -p --output-format stream-json`: flags and settings from the policy, stream parser, report | proto, process |
+| `zaratul-driver-dsh` | `dsh headless --json`: profile, per-run overlay with provider/model and a policy plugin, stream parser | proto, process |
+| `zaratul-driver-acp` | any Agent Client Protocol agent over stdio (Gemini CLI, Goose, OpenCode, Kiro, Claude Code and Codex through their ACP adapters) | proto, process, agent-client-protocol |
+| `zaratul-testkit` | `FakeDriver` (scripted events, failures, delays), the conformance suite every driver runs, recorded-stream fixtures | proto, router |
+| `zaratul-session` (Z6) | multi-turn sessions over the router: bind, switch, handoff, delegate | proto, router |
+| `zaratul-driver-http` (later) | a provider API driven by zaratul's own tool loop, tools enforcing the policy themselves | proto, an HTTP client |
+
+## 4. API sketch
+
+```rust
+// zaratul-proto
+pub trait Driver: Send + Sync {
+    fn kind(&self) -> &'static str;                       // "claude-code", "dsh", "acp"
+    fn create(&self, id: InstanceId, settings: &toml::Table, env: &Env) -> Result<Box<dyn Instance>, DriverError>;
+}
+
+pub trait Instance: Send + Sync {
+    fn id(&self) -> &InstanceId;
+    fn capabilities(&self) -> Capabilities;
+    fn health(&self) -> Health;                           // installed, auth, version, detail; cached, refreshable
+    fn models(&self) -> Result<Vec<ModelInfo>, DriverError>;  // empty when the program cannot list them
+    fn start(&self, run: &Run<'_>, sink: EventSink) -> Result<RunControl, DriverError>;
+}
+
+pub struct Request {
+    pub prompt: String,
+    pub alias: Alias,
+    pub policy: Policy,
+    pub cwd: PathBuf,
+    pub dirs: Vec<PathBuf>,                               // extra folders the run works in
+    pub scratch: PathBuf,                                 // the run's own folder, chosen by the harness
+    pub timeout: Option<Duration>,
+    pub resume: Option<ResumeToken>,
+    pub label: String,                                    // the harness's id for the run, carried into events and report
+}
+
+pub enum Event { Text(String), Thinking(String), ToolCall { name: String, input: Value },
+                 ToolResult { error: bool, text: String }, Usage { call: Option<String>, model: Option<String>, usage: Usage } }
+
+pub struct Report {
+    pub exit: Exit, pub turns: Option<u32>, pub usage: Usage, pub cost_usd: Option<f64>,
+    pub model: Option<String>, pub resume: Option<ResumeToken>, pub stderr: String,
+    pub raw: Option<Value>,                               // the program's own final record, kept verbatim for the harness's logs
+}
+
+// zaratul-router
+let registry = Registry::new().with(ClaudeCode::driver()).with(Dsh::driver()).with(Acp::driver());
+let router = Router::new(registry, config, env)?;     // validates: unknown driver, instance or alias is an error
+let plan = router.plan(&request)?;                     // instance + model chosen, policy checked; nothing started
+let handle = router.start(plan)?;                      // runs on its own thread
+for event in handle.events() { /* stream */ }
+let report = handle.wait()?;                           // or handle.cancel()
+let health = router.health();                          // every instance, for a doctor screen
+```
+
+`Env` is what the harness injects (variables to pass, executable overrides, a `ProcessRunner` for tests); drivers read
+no process environment of their own.
+
+## 5. Configuration
+
+The harness embeds one section in its own config file and passes it as `zaratul_router::Config`:
+
+```toml
+[backends.claude]
+driver = "claude-code"
+max_concurrent = 2
+
+[backends.dsh-deepseek]
+driver = "dsh"
+profile = "headless"
+max_concurrent = 4
+
+[backends.gemini]
+driver = "acp"
+command = ["gemini", "--experimental-acp"]
+
+[models]
+strong = { backend = "claude", model = "opus" }
+main   = { backend = "claude", model = "sonnet" }
+cheap  = { backend = "dsh-deepseek", model = "deepseek-official/deepseek-chat", fallback = ["gemini:gemini-flash"] }
+```
+
+Validation at load: unknown driver, unknown instance, alias with no route, a driver setting the driver does not know.
+An override (`every alias on instance X`) exists for a harness's `--backend` flag.
+
+## 6. Policy and capabilities
+
+- `Policy` = tools (closed enum), grants (`ReadTree`, `EditFile`, `EditTree`, `Command(prefix)`, `Use(tool)`), denials
+  (`ReadTree`, `ReadGlob`), turn cap. Commands are plain prefixes the harness chooses.
+- `Capabilities` = tool allow-list, path guard, turn cap, streaming, usage, cost, resume, MCP, cancel, list models.
+- `plan()` calls `Capabilities::unmet(&policy)`; any unmet need refuses the request with the needs named. Fallback
+  candidates are filtered the same way.
+- Each driver maps the policy onto its program: Claude Code settings and permission rules; a DSH overlay and policy
+  plugin; ACP permission requests answered by zaratul from the policy (deny by default).
+
+## 7. Concurrency, processes, sessions
+
+- A run is one thread per started request; events go through a bounded channel to the harness.
+- `max_concurrent` per instance: `start` blocks (or `try_start` returns busy) when the instance is full.
+- Subprocess drivers: one child per run; timeout kills the process group; a child that dies mid-stream ends the run
+  with `Exit::Crashed` and the partial events kept. The ACP driver keeps one agent process per instance and multiplexes
+  sessions when the agent allows it; its async SDK runs on a small executor inside the driver's own thread.
+- Sessions (Z6): a session binds instance + model; a switch follows a transition policy (reuse, switch model in place,
+  restart and resume, new session with a token-budgeted transcript the harness supplies, refuse). A model-change notice
+  is added to the history. `delegate` starts a child run on another alias from an allow-list in config.
+
+## 8. Testing
+
+- Unit: proto types, config validation, policy → flags/overlay rendering per driver (snapshots).
+- Recorded streams: real `claude`/`dsh`/ACP outputs saved as fixtures; parsers must turn them into the expected
+  events and report byte-for-byte.
+- Conformance suite in `zaratul-testkit`: every driver passes the same cases (stream order, usage replace by call
+  id, timeout, cancel, crash, refusal of an unmet policy) against a fake program.
+- Router: two aliases on two fake instances in one run, concurrency limit, fallback filtered by capabilities, a down
+  instance refused before start.
+- No real model calls in the gate.
+
+## 9. References
+
+| Source | Taken | Not taken |
+|---|---|---|
+| T3 Code (TypeScript) | driver → instance registry, routing by instance id, capability flags instead of names, health/auth snapshot, session transition policy, transcript handoff, `delegate_task` | event-sourced server, Effect runtime |
+| DSH | provider chosen per request, delegation behind an allow-list, model-change notice | its plugin system |
+| agent-harness (Rust) | API shape: readiness, list models, registry, normalised run events | its run modes as the only policy |
+| RustAgentAbstraction (Rust) | permission mapping per agent, one run per session at a time, auth status check | its custom reactor |
+| agent-client-protocol (Rust) | used as the ACP driver's dependency | — |
+| vibe-kanban executors, zag, ccc | how each CLI is called and parsed | tokio-only APIs |
+| a host harness's current backend code | the policy model, capability refusal, the claude and dsh drivers and their stream parsers | its domain words, its env names |
+
+Licences are checked per source before any code is copied, and credited in the file that holds it.
+
+## 10. Milestones
+
+- [ ] Z0 Repo and gate: workspace, flake (`nix flake check`: fmt, clippy pedantic, doc, tests, snapshots, ast-grep,
+  taplo, cargo-deny, names), licences, README, this design.
+- [ ] Z1 `zaratul-proto` and `zaratul-testkit` (fake driver, conformance suite skeleton).
+- [ ] Z2 `zaratul-router`: registry, config and validation, plan/start/wait/cancel, concurrency limit, fallback, health.
+- [ ] Z3 `zaratul-process` and `zaratul-driver-claude-code` with recorded-stream fixtures.
+- [ ] Z4 `zaratul-driver-dsh` with fixtures.
+- [ ] Z5 First tag `v0.1.0`; a host harness moves onto it (its own plan), outputs unchanged.
+- [ ] Z6 `zaratul-session`: multi-turn, cancel, resume, switch and handoff, delegate.
+- [ ] Z7 `zaratul-driver-acp`.
+- [ ] Later: `zaratul-driver-http` with zaratul's own tool loop.
+
+## 11. Open questions
+
+- `Policy` tools stay a closed enum named after Claude Code's tools, or become harness-defined strings with a mapping
+  per driver.
+- Whether the run thread model is enough for the host's daemon, or a pool is needed.
+- Whether `Report.raw` stays (needed by hosts that store the program's own record) or moves behind a feature.
