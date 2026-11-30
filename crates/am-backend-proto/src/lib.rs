@@ -1,2 +1,26 @@
-//! The types a harness and a model backend share: what a harness asks a backend to run, what a run may do, what it
-//! reports while it runs and when it ends, and what a backend can enforce. No IO.
+//! The types a harness and a model backend share: what a harness asks a backend to run ([`Request`]), what a run
+//! may do ([`Policy`]), what it reports while it runs ([`Event`]) and when it ends ([`Report`]), what a backend can
+//! enforce ([`Capabilities`]) and whether it can run at all ([`Health`]). A program or provider is reached through a
+//! [`Driver`], which makes [`Instance`]s from configuration. No IO.
+
+mod cancel;
+mod capabilities;
+mod driver;
+mod env;
+mod event;
+mod health;
+mod names;
+mod policy;
+mod report;
+mod request;
+
+pub use cancel::Cancel;
+pub use capabilities::{Capabilities, Need};
+pub use driver::{Driver, DriverError, Instance, ModelInfo, Settings};
+pub use env::Env;
+pub use event::{Event, Usage, UsageTally};
+pub use health::{Auth, Health};
+pub use names::{Alias, InstanceId, NameError};
+pub use policy::{Deny, Grant, Policy, Tool};
+pub use report::{Exit, Report, ResumeToken};
+pub use request::{Request, Run};

@@ -1,0 +1,15 @@
+[package]
+name = "am-backend-testkit"
+description = "A scripted fake backend and the conformance cases every driver passes"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[dependencies]
+am-backend-proto = { path = "../am-backend-proto" }
+serde_json.workspace = true
+
+[lints]
+workspace = true

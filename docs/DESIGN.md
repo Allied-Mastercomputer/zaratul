@@ -184,7 +184,7 @@ Licences are checked per source before any code is copied, and credited in the f
 
 - [x] Z0 Repo and gate: workspace, flake (`nix flake check`: fmt, clippy pedantic, doc, tests, snapshots, ast-grep,
   taplo, cargo-deny, names), licences, README, this design.
-- [ ] Z1 `am-backend-proto` and `am-backend-testkit` (fake driver, conformance suite skeleton).
+- [x] Z1 `am-backend-proto` and `am-backend-testkit` (fake driver, conformance suite skeleton).
 - [ ] Z2 `am-backend-router`: registry, config and validation, plan/start/wait/cancel, concurrency limit, fallback, health.
 - [ ] Z3 `am-backend-process` and `am-driver-claude-code` with recorded-stream fixtures.
 - [ ] Z4 `am-driver-dsh` with fixtures.
