@@ -45,11 +45,26 @@ function patchPaths(text) {
   return [...String(text ?? '').matchAll(/^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+)$/gm)].map(m => m[1].trim())
 }
 
-/** Why the call is refused, or undefined when it may run. */
+/** Whether the call writes files (the only calls allowed past the turn cap: handing in). */
+function writes(tool, args) {
+  return ['write', 'edit', 'apply_patch'].includes(tool) || (tool === 'str_replace_editor' && args?.command !== 'view')
+}
+
+/** Why the call is refused, or undefined when it may run. Past the turn cap only writes the grants allow may run,
+ *  so the agent can still hand in its output files. */
 export function refusal(policy, tool, args, turns) {
+  const why = ruleRefusal(policy, tool, args)
+  if (why !== undefined) return why
+  if (policy.maxTurns && turns > policy.maxTurns && !writes(tool, args)) {
+    return 'turn cap reached: only writing your output files is allowed now; hand in what you have'
+  }
+  return undefined
+}
+
+/** Why the policy's grants and denials refuse the call, or undefined. */
+function ruleRefusal(policy, tool, args) {
   const a = args ?? {}
   const has = t => policy.tools.includes(t)
-  if (policy.maxTurns && turns > policy.maxTurns) return 'turn cap reached: hand in what you have now'
   const p = x => abs(String(x ?? ''), policy.cwd)
   const read = (path) => (has('Read') && mayRead(policy, p(path)) ? undefined : `may not read ${p(path)}`)
   const write = (path) => ((has('Write') || has('Edit')) && mayWrite(policy, p(path)) ? undefined : `may not write ${p(path)}`)

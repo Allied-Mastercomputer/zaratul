@@ -62,6 +62,12 @@ in
     touch $out
   '';
 
+  # the dsh driver's run policy plugin (node's own test runner, no packages)
+  dsh-policy = pkgs.runCommand "${name}-check-dsh-policy" { nativeBuildInputs = [ pkgs.nodejs ]; } ''
+    node --test ${../crates/am-driver-dsh/src}/run_policy.test.mjs
+    touch $out
+  '';
+
   taplo = pkgs.runCommand "${name}-check-taplo" { nativeBuildInputs = [ pkgs.taplo ]; } ''
     cd ${src}
     taplo fmt --check
