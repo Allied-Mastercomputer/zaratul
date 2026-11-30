@@ -1,0 +1,13 @@
+[package]
+name = "am-backend-proto"
+description = "The types a harness and a model backend share: requests, policy, events, reports, capabilities"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

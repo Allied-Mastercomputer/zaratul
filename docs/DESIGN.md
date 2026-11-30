@@ -182,7 +182,7 @@ Licences are checked per source before any code is copied, and credited in the f
 
 ## 10. Milestones
 
-- [ ] Z0 Repo and gate: workspace, flake (`nix flake check`: fmt, clippy pedantic, doc, tests, snapshots, ast-grep,
+- [x] Z0 Repo and gate: workspace, flake (`nix flake check`: fmt, clippy pedantic, doc, tests, snapshots, ast-grep,
   taplo, cargo-deny, names), licences, README, this design.
 - [ ] Z1 `am-backend-proto` and `am-backend-testkit` (fake driver, conformance suite skeleton).
 - [ ] Z2 `am-backend-router`: registry, config and validation, plan/start/wait/cancel, concurrency limit, fallback, health.
@@ -193,9 +193,9 @@ Licences are checked per source before any code is copied, and credited in the f
 - [ ] Z7 `am-driver-acp`.
 - [ ] Later: `am-driver-http` with zaratul's own tool loop.
 
-## 11. Open questions
+## 11. Decisions
 
-- `Policy` tools stay a closed enum named after Claude Code's tools, or become harness-defined strings with a mapping
-  per driver.
-- Whether the run thread model is enough for the host's daemon, or a pool is needed.
-- Whether `Report.raw` stays (needed by hosts that store the program's own record) or moves behind a feature.
+- `Policy` tools are one closed enum (Read, Write, Edit, Grep, Glob, Bash, WebSearch, WebFetch); each driver maps it
+  onto its program's tool names. A harness never names a program's tools.
+- One thread per started run, bounded by `max_concurrent` per instance; a pool can come later behind the same API.
+- `Report.raw` stays: the program's own final record, verbatim, beside the normalised fields.
