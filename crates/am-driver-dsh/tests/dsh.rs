@@ -138,6 +138,14 @@ fn events_become_events_and_the_final_a_report() {
 }
 
 #[test]
+fn a_retry_line_of_the_run_policy_is_a_retry_event() {
+    let mut s = DshStream::new("m");
+    let line = json!({"type": "retry", "attempt": 4, "of": null, "delayMs": 16_000, "why": "TRANSPORT socket hang up"});
+    let retry = Event::Retry { attempt: 4, of: None, delay_ms: 16_000, why: "TRANSPORT socket hang up".into() };
+    assert_eq!(feed(&mut s, &line), [retry]);
+}
+
+#[test]
 fn a_run_past_its_turn_cap_is_stopped_and_reads_as_capped() {
     let harness = Cancel::new();
     let stop = harness.child();

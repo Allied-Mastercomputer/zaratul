@@ -77,6 +77,20 @@ fn tool_results(msg: &Value, out: &mut dyn FnMut(Event)) {
     }
 }
 
+/// A `system` / `api_retry` line: Claude Code waits to send a failed API request again.
+fn retry(msg: &Value) -> Event {
+    let n = |k: &str| msg.get(k).and_then(Value::as_u64);
+    let status = n("error_status").map(|s| s.to_string());
+    let error = msg.get("error").and_then(Value::as_str).map(str::to_string);
+    let why = [status, error].into_iter().flatten().collect::<Vec<_>>().join(" ");
+    Event::Retry {
+        attempt: n("attempt").and_then(|a| u32::try_from(a).ok()).unwrap_or(1),
+        of: n("max_retries").and_then(|a| u32::try_from(a).ok()),
+        delay_ms: n("retry_delay_ms").unwrap_or(0),
+        why,
+    }
+}
+
 impl StreamParser for ClaudeStream {
     fn line(&mut self, raw: &str, out: &mut dyn FnMut(Event)) {
         let Ok(msg) = serde_json::from_str::<Value>(raw) else { return };
@@ -87,6 +101,7 @@ impl StreamParser for ClaudeStream {
             Some("result") => self.result = Some(msg),
             Some("assistant") => self.assistant(&msg, out),
             Some("user") => tool_results(&msg, out),
+            Some("system") if msg.get("subtype").and_then(Value::as_str) == Some("api_retry") => out(retry(&msg)),
             _ => {}
         }
     }

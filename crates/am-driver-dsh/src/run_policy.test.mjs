@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { refusal, writtenPaths } from './run_policy.mjs'
+import { refusal, retryLine, writtenPaths } from './run_policy.mjs'
 
 const policy = {
   cwd: '/cache/run-cwd',
@@ -66,4 +66,11 @@ test('the paths a writing call writes', () => {
   assert.deepEqual(writtenPaths('write', { file_path: 'a.md' }, '/w'), ['/w/a.md'])
   assert.deepEqual(writtenPaths('str_replace_editor', { command: 'create', path: '/r/x.md' }, '/w'), ['/r/x.md'])
   assert.deepEqual(writtenPaths('apply_patch', { input: '*** Add File: /r/y.md\n+a' }, '/w'), ['/r/y.md'])
+})
+
+test('a DSH retry as its stream line', () => {
+  const data = { retry: 2, maxRetries: 5, delayMs: 4100.6, failure: { status: 429, code: 'RATE_LIMIT', message: 'slow down' } }
+  assert.deepEqual(JSON.parse(retryLine(data)), { type: 'retry', attempt: 2, of: 5, delayMs: 4101, why: '429 RATE_LIMIT slow down' })
+  const always = { retry: 9, delayMs: 60000, failure: { code: 'TRANSPORT', message: '' } }
+  assert.deepEqual(JSON.parse(retryLine(always)), { type: 'retry', attempt: 9, of: null, delayMs: 60000, why: 'TRANSPORT' })
 })

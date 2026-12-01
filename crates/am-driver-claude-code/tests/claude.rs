@@ -124,6 +124,14 @@ fn the_stream_becomes_events_and_a_report() {
     assert_eq!(report.raw.unwrap()["subtype"], "success");
 }
 
+#[test]
+fn an_api_retry_is_a_retry_event() {
+    let line = r#"{"type":"system","subtype":"api_retry","attempt":2,"max_retries":10,"retry_delay_ms":1200,"error_status":529,"error":"overloaded"}"#;
+    let mut events = Vec::new();
+    ClaudeStream::default().line(line, &mut |e| events.push(e));
+    assert_eq!(events, [Event::Retry { attempt: 2, of: Some(10), delay_ms: 1200, why: "529 overloaded".into() }]);
+}
+
 fn fake_driver(program: FakeProgram) -> (Arc<FakeRunner>, Arc<dyn Instance>) {
     let runner = Arc::new(FakeRunner::new(move |cmd| {
         Ok(if cmd.args.first().is_some_and(|a| a == "--version") {

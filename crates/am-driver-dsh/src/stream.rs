@@ -83,6 +83,10 @@ impl DshStream {
     }
 }
 
+fn u32_of(v: &Value) -> Option<u32> {
+    v.as_u64().and_then(|n| u32::try_from(n).ok())
+}
+
 fn reason_text(reason: &Value) -> String {
     reason["error"]["message"].as_str().or_else(|| reason["kind"].as_str()).unwrap_or("no terminal turn").to_string()
 }
@@ -129,6 +133,13 @@ impl StreamParser for DshStream {
                 self.end = Some((completed, answer));
             }
             Some("error") => self.error = Some(text("message")),
+            // written by the run policy plugin from DSH's llm/retry session event (`--json` leaves it out)
+            Some("retry") => out(Event::Retry {
+                attempt: u32_of(&ev["attempt"]).unwrap_or(1),
+                of: u32_of(&ev["of"]),
+                delay_ms: ev["delayMs"].as_u64().unwrap_or(0),
+                why: text("why"),
+            }),
             _ => {}
         }
     }

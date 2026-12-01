@@ -86,7 +86,8 @@ pub struct Request {
 }
 
 pub enum Event { Text(String), Thinking(String), ToolCall { name: String, input: Value },
-                 ToolResult { error: bool, text: String }, Usage { call: Option<String>, model: Option<String>, usage: Usage } }
+                 ToolResult { error: bool, text: String }, Usage { call: Option<String>, model: Option<String>, usage: Usage },
+                 Retry { attempt: u32, of: Option<u32>, delay_ms: u64, why: String } }   // a model request waits to be resent
 
 pub struct Report {
     pub exit: Exit, pub turns: Option<u32>, pub usage: Usage, pub cost_usd: Option<f64>,

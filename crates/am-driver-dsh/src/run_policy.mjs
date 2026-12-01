@@ -6,6 +6,8 @@
 // - shell: one command starting with a granted prefix, nothing chained or redirected;
 // - the web tools only when granted; every other tool is refused;
 // - after `maxTurns` model steps every tool is refused, so the agent hands in what it has;
+// - each model request DSH retries (its llm/retry session event, which `--json` leaves out) is written to stdout as
+//   a `{"type":"retry"}` line beside the JSON stream, so the run's owner sees a stalled provider while it waits;
 // - a hand-in (`handIn`, the ledger in hand_in.mjs): each owed file is checked as it is written and a refusal comes
 //   back to the model in the same run (`tools/post-execute`); a run stopping while it owes a file is sent back
 //   (`agent/turn-stopping`); once every owed file is accepted only rewriting them is allowed, so the run ends.
@@ -126,6 +128,19 @@ function ruleRefusal(policy, tool, args) {
   }
 }
 
+/** The `retry` stream line of DSH's llm/retry session event data. */
+export function retryLine(data) {
+  const f = data?.failure ?? {}
+  const why = [f.status, f.code, f.message].filter(x => x !== undefined && x !== null && x !== '').join(' ')
+  return JSON.stringify({
+    type: 'retry',
+    attempt: data?.retry ?? 1,
+    of: data?.maxRetries ?? null,
+    delayMs: Math.max(0, Math.round(data?.delayMs ?? 0)),
+    why,
+  })
+}
+
 /** A harness message for the next step (the shape of dsh-llm's createUserMessage). */
 function userMessage(text) {
   return Object.freeze({ id: randomUUID(), role: 'user', content: [{ type: 'text', text }], source: { kind: 'user' } })
@@ -137,6 +152,7 @@ export function apply(ctx, config) {
   let turns = 0
   ctx.on('session/event', (_session, event) => {
     if (event?.type === 'step/start') turns += 1
+    if (event?.type === 'llm/retry') process.stdout.write(retryLine(event.data) + '\n')
   })
   ctx.on('tools/pre-execute', async (exec, next) => {
     const why = refusal(policy, exec.name, exec.arguments, turns, handIn?.complete() ?? false)

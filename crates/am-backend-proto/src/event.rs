@@ -79,6 +79,32 @@ pub enum Event {
         /// The counts.
         usage: Usage,
     },
+    /// The program waits to send a failed model request again (a rate limit, a dropped connection, a server error);
+    /// the run goes on after the wait.
+    Retry {
+        /// Which retry of the request this is, from 1.
+        attempt: u32,
+        /// How many retries the program allows (`None`: no limit).
+        of: Option<u32>,
+        /// The wait before it, in milliseconds.
+        delay_ms: u64,
+        /// What failed, as the program reports it.
+        why: String,
+    },
+}
+
+impl Event {
+    /// A retry line for people: `retry 3/5 in 12s: 429 rate limited`.
+    #[must_use]
+    pub fn retry_line(attempt: u32, of: Option<u32>, delay_ms: u64, why: &str) -> String {
+        let of = of.map_or_else(String::new, |n| format!("/{n}"));
+        let secs = delay_ms.div_ceil(1000);
+        if why.is_empty() {
+            format!("retry {attempt}{of} in {secs}s")
+        } else {
+            format!("retry {attempt}{of} in {secs}s: {why}")
+        }
+    }
 }
 
 /// The usage of a run so far, folded from its events: a call id seen again replaces its earlier counts.
@@ -139,6 +165,12 @@ mod tests {
         t.record(None, u(2));
         assert_eq!(t.total().input, 18);
         assert_eq!(t.calls(), 3);
+    }
+
+    #[test]
+    fn a_retry_reads_as_one_line() {
+        assert_eq!(Event::retry_line(3, Some(5), 11_200, "429 rate limited"), "retry 3/5 in 12s: 429 rate limited");
+        assert_eq!(Event::retry_line(7, None, 60_000, ""), "retry 7 in 60s");
     }
 
     #[test]
