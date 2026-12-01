@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { refusal } from './run_policy.mjs'
+import { refusal, writtenPaths } from './run_policy.mjs'
 
 const policy = {
   cwd: '/cache/run-cwd',
@@ -53,4 +53,17 @@ test('other tools, the web and the turn cap', () => {
   assert.match(refusal(policy, 'str_replace_editor', { command: 'view', path: '/r/book/notes/x.md' }, 4), /turn cap/)
   assert.match(refusal(policy, 'write', { file_path: '/r/book/text/2.md' }, 4), /may not write/)
   assert.equal(refusal({ ...policy, maxTurns: null }, 'read', { file_path: '/r/a.md' }, 99), undefined)
+})
+test('a finished hand-in allows only rewriting the owed files', () => {
+  const h = { ...policy, handIn: { files: ['/r/book/text/1.md'], text: { done: 'handed in: end now' } } }
+  assert.equal(refusal(h, 'write', { file_path: '/r/book/text/1.md' }, 1, true), undefined)
+  assert.match(refusal(h, 'read', { file_path: '/r/a.md' }, 1, true), /handed in: end now/)
+  assert.match(refusal(h, 'edit', { file_path: '/r/book/notes/people.md' }, 1, true), /handed in/)
+  assert.equal(refusal(h, 'read', { file_path: '/r/a.md' }, 1, false), undefined)
+})
+
+test('the paths a writing call writes', () => {
+  assert.deepEqual(writtenPaths('write', { file_path: 'a.md' }, '/w'), ['/w/a.md'])
+  assert.deepEqual(writtenPaths('str_replace_editor', { command: 'create', path: '/r/x.md' }, '/w'), ['/r/x.md'])
+  assert.deepEqual(writtenPaths('apply_patch', { input: '*** Add File: /r/y.md\n+a' }, '/w'), ['/r/y.md'])
 })

@@ -31,6 +31,10 @@ pub struct Capabilities {
     pub cancel: bool,
     /// The instance lists the models it offers.
     pub list_models: bool,
+    /// A run's hand-in files are checked while it goes, a refusal reaching the model in the same run, and a run that
+    /// stops owing a file is sent back (best effort: a policy with a hand-in runs on an instance without it, and the
+    /// harness checks the files after the run).
+    pub hand_in: bool,
 }
 
 /// A rule of a policy an instance cannot enforce.
@@ -69,6 +73,7 @@ impl Capabilities {
             mcp: true,
             cancel: true,
             list_models: true,
+            hand_in: true,
         }
     }
 
@@ -101,6 +106,7 @@ mod tests {
             grants: vec![Grant::ReadTree("/r".into())],
             denies: vec![],
             max_turns: Some(3),
+            hand_in: None,
         };
         assert_eq!(Capabilities::default().unmet(&policy), [Need::Tools, Need::PathGuard, Need::TurnCap]);
         assert_eq!(Capabilities::all().unmet(&policy), Vec::<Need>::new());

@@ -6,8 +6,11 @@
 //! instructions and hooks add nothing), the request's folders as `--add-dir`, the turn cap as `--max-turns`, a
 //! resume token as `--resume`. Its `--output-format stream-json` lines become events ([`stream::ClaudeStream`]).
 //!
+//! A run with a hand-in gets Claude Code hooks checking its files while it goes ([`hand_in`]), where `node` is found.
+//!
 //! Settings: `executable` (a path; else the harness's `claude` executable, else `claude` on its `PATH`).
 
+pub mod hand_in;
 pub mod stream;
 
 use std::path::{Path, PathBuf};
@@ -61,7 +64,8 @@ impl Driver for ClaudeCode {
         let exe = reader.path("executable")?;
         reader.finish()?;
         let exe = exe.or_else(|| find_executable(env, "claude"));
-        Ok(Arc::new(ClaudeInstance { id, exe, env: env.clone(), runner: self.runner.clone() }))
+        let node = find_executable(env, "node");
+        Ok(Arc::new(ClaudeInstance { id, exe, node, env: env.clone(), runner: self.runner.clone() }))
     }
 }
 
@@ -70,6 +74,8 @@ impl Driver for ClaudeCode {
 pub struct ClaudeInstance {
     id: InstanceId,
     exe: Option<PathBuf>,
+    /// Runs the hand-in hooks.
+    node: Option<PathBuf>,
     env: Env,
     runner: Arc<dyn ProcessRunner>,
 }
@@ -79,9 +85,9 @@ impl ClaudeInstance {
         format!("no claude executable: set executable under [backends.{}] or put claude on PATH", self.id)
     }
 
-    /// The command line of `run` with the program at `exe`.
+    /// The command line of `run` with the program at `exe`, loading `settings` (the hand-in hooks) when given.
     #[must_use]
-    pub fn command(exe: &Path, run: &Run<'_>) -> Vec<String> {
+    pub fn command(exe: &Path, run: &Run<'_>, settings: Option<&Path>) -> Vec<String> {
         let request = run.request;
         let policy = &request.policy;
         let tools: Vec<&str> = policy.tools.iter().map(|t| t.name()).collect();
@@ -119,6 +125,10 @@ impl ClaudeInstance {
         if let Some(t) = policy.max_turns {
             cmd.push("--max-turns".into());
             cmd.push(t.to_string());
+        }
+        if let Some(s) = settings {
+            cmd.push("--settings".into());
+            cmd.push(s.display().to_string());
         }
         if let Some(token) = &request.resume {
             cmd.push("--resume".into());
@@ -166,6 +176,7 @@ impl Instance for ClaudeInstance {
             mcp: true,
             cancel: true,
             list_models: false,
+            hand_in: self.node.is_some(),
         }
     }
 
@@ -194,7 +205,11 @@ impl Instance for ClaudeInstance {
             context: format!("cannot make the run's folder {}", scratch.display()),
             source,
         })?;
-        let argv = Self::command(exe, run);
+        let hooks = match (&run.request.policy.hand_in, &self.node) {
+            (Some(h), Some(node)) => Some(hand_in::write_hooks(scratch, h, node)?),
+            _ => None,
+        };
+        let argv = Self::command(exe, run, hooks.as_deref());
         let mut cmd = Cmd::new(&argv[0]).args(&argv[1..]).current_dir(&run.request.cwd);
         for (k, v) in child_env(&self.env) {
             cmd = cmd.env(k, v);

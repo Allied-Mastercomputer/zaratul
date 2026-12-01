@@ -3,7 +3,7 @@
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-use am_backend_proto::{Deny, DriverError, Grant, Request, Tool};
+use am_backend_proto::{Deny, DriverError, Grant, HandInText, Request, Tool, HAND_IN_JS};
 use serde_json::{json, Value};
 
 use crate::Boot;
@@ -127,9 +127,13 @@ pub fn policy(request: &Request) -> Value {
         }
     }
     let tools: Vec<&str> = request.policy.tools.iter().map(|t| t.name()).collect();
+    let hand_in = request.policy.hand_in.as_ref().map(|h| {
+        json!({"files": h.files.iter().map(|f| f.display().to_string()).collect::<Vec<_>>(), "check": h.check,
+               "nudges": h.nudges, "text": HandInText::default()})
+    });
     json!({"cwd": request.cwd.display().to_string(), "tools": tools, "readTrees": read_trees, "editFiles": edit_files,
            "editTrees": edit_trees, "commands": commands, "denyTrees": deny_trees, "denyGlobs": deny_globs,
-           "maxTurns": request.policy.max_turns})
+           "maxTurns": request.policy.max_turns, "handIn": hand_in})
 }
 
 fn write(path: &Path, text: &str) -> Result<(), DriverError> {
@@ -154,6 +158,7 @@ pub fn write_files(
         policy: scratch.join("policy.json"),
     };
     write(&files.plugin, POLICY_JS)?;
+    write(&scratch.join("hand_in.mjs"), HAND_IN_JS)?;
     write(&files.policy, &serde_json::to_string_pretty(&policy(request)).unwrap_or_default())?;
     write(&files.overlay, &overlay(provider, model, &off(request, boot), &files.plugin, &files.policy))?;
     Ok(files)

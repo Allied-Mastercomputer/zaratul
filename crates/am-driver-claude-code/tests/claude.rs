@@ -31,6 +31,7 @@ fn request() -> Request {
         ],
         denies: vec![Deny::ReadGlob("/r/.env*".into())],
         max_turns: Some(12),
+        hand_in: None,
     };
     r.dirs = vec!["/r".into()];
     r
@@ -41,7 +42,7 @@ fn the_policy_renders_as_flags() {
     let req = request();
     let id = InstanceId::new("claude").unwrap();
     let run = Run { request: &req, instance: &id, model: "sonnet" };
-    let argv = ClaudeInstance::command(Path::new("/bin/claude"), &run);
+    let argv = ClaudeInstance::command(Path::new("/bin/claude"), &run, None);
     assert_eq!(
         argv,
         [
@@ -77,7 +78,12 @@ fn the_policy_renders_as_flags() {
     let mut resumed = req.clone();
     resumed.resume = Some(ResumeToken("s-1".into()));
     let run = Run { request: &resumed, instance: &id, model: "sonnet" };
-    assert_eq!(ClaudeInstance::command(Path::new("claude"), &run).last().unwrap(), "s-1");
+    assert_eq!(
+        ClaudeInstance::command(Path::new("claude"), &run, Some(Path::new("/s/settings.json"))).last().unwrap(),
+        "s-1"
+    );
+    let with_hooks = ClaudeInstance::command(Path::new("claude"), &run, Some(Path::new("/s/settings.json")));
+    assert!(with_hooks.windows(2).any(|w| w == ["--settings", "/s/settings.json"]), "the hand-in hooks load");
 }
 
 const STREAM: &[&str] = &[

@@ -133,6 +133,7 @@ impl Instance for DshInstance {
             mcp: false,
             cancel: true,
             list_models: false,
+            hand_in: true,
         }
     }
 

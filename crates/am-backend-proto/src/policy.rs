@@ -4,6 +4,8 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
+use crate::HandIn;
+
 /// A tool a run may use. Each driver maps these onto its program's own tools; a harness never names those.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum Tool {
@@ -79,6 +81,9 @@ pub struct Policy {
     pub denies: Vec<Deny>,
     /// The most model turns the run may take.
     pub max_turns: Option<u32>,
+    /// The files the run owes and their check.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hand_in: Option<HandIn>,
 }
 
 impl Policy {

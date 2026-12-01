@@ -6,8 +6,8 @@ use std::sync::Arc;
 
 use am_backend_process::{FakeProgram, FakeRunner, StreamParser as _};
 use am_backend_proto::{
-    Alias, Cancel, Deny, Driver, Env, Event, Exit, Grant, Instance, InstanceId, Policy, Request, Run, Settings, Tool,
-    Usage, UsageTally,
+    Alias, Cancel, Deny, Driver, Env, Event, Exit, Grant, HandIn, Instance, InstanceId, Policy, Request, Run, Settings,
+    Tool, Usage, UsageTally,
 };
 use am_backend_testkit::{conformance, Behaviour, Fixture};
 use am_driver_dsh::stream::DshStream;
@@ -30,6 +30,7 @@ fn request(scratch: &Path) -> Request {
         ],
         denies: vec![Deny::ReadGlob("/r/.env*".into())],
         max_turns: Some(12),
+        hand_in: Some(HandIn::new(vec!["/r/out/1.md".into()], Some(vec!["tool".into(), "handin".into()]), 2)),
     };
     r.dirs = vec!["/r".into()];
     r
@@ -86,6 +87,10 @@ fn the_files_and_the_command() {
     assert_eq!(policy["commands"], json!(["tool check"]));
     assert_eq!(policy["maxTurns"], json!(12));
     assert_eq!(policy["cwd"], json!("/cwd"));
+    assert_eq!(policy["handIn"]["files"], json!(["/r/out/1.md"]));
+    assert_eq!((&policy["handIn"]["check"], &policy["handIn"]["nudges"]), (&json!(["tool", "handin"]), &json!(2)));
+    assert!(policy["handIn"]["text"]["nudge"].as_str().unwrap().contains("{owed}"));
+    assert!(dir.join("hand_in.mjs").is_file(), "the ledger the plugin imports sits beside it");
     assert!(files.plugin.is_file());
     assert!(render::split_model("sonnet").unwrap_err().to_string().contains("must be provider/model"));
     let _ = std::fs::remove_dir_all(&dir);

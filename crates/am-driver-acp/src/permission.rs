@@ -185,6 +185,7 @@ mod tests {
             ],
             denies: vec![Deny::ReadGlob("/r/.env*".into())],
             max_turns: None,
+            hand_in: None,
         };
         let r = PolicyResolver::new(&policy, Path::new("/w"));
         let call = |kind: &str, extra: Value| {

@@ -62,6 +62,7 @@ mod tests {
             grants: vec![Grant::ReadTree("/r".into())],
             denies: vec![Deny::ReadGlob("/r/.env*".into())],
             max_turns: Some(10),
+            hand_in: None,
         };
         assert!(narrower(&parent, &parent));
         let read_only = Policy { tools: vec![Tool::Read], max_turns: Some(3), ..parent.clone() };

@@ -144,6 +144,17 @@ exists for a harness's `--backend` flag.
   candidates are filtered the same way.
 - Each driver maps the policy onto its program: Claude Code settings and permission rules; a DSH overlay and policy
   plugin; ACP permission requests answered by zaratul from the policy (deny by default).
+- Hand-in (`Policy.hand_in`, `Capabilities.hand_in`): the files a run owes and a harness program checking each
+  one (exit 0 accepts; its output is the refusal). One logic for every driver: `HandInLedger` (state) and
+  `HandInText` (what the model reads), mirrored for out-of-process loops by `HAND_IN_JS` (same test cases). A file
+  refused as it is written comes back to the model in the same run; a run stopping while it owes a file is sent back
+  up to `nudges` times; a DSH run whose files are all accepted may only rewrite them. Adapters: DSH plugin
+  (`tools/post-execute` block, `agent/turn-stopping` steer); Claude Code hooks (`PostToolUse`, `Stop`, exit 2;
+  needs `node`); a native loop uses the ledger directly. Best effort: an instance without it still runs the request,
+  and the harness checks the files after the run. Absorbed from ainovel-cli (`commit_chapter` with a stop guard,
+  `llmcontract` correction in the same conversation) and InkOS (one result tool, schema refusal fed back).
+- A DSH run that goes on past its turn cap by more than `STEPS_PAST_CAP` model steps is stopped and reads as capped
+  (`error_max_turns`), as `claude -p --max-turns` does.
 
 ## 7. Concurrency, processes, sessions
 
@@ -192,7 +203,11 @@ Licences are checked per source before any code is copied, and credited in the f
 - [ ] Z5 First tag `v0.1.0`; a host harness moves onto it (its own plan), outputs unchanged.
 - [x] Z6 `am-backend-session`: multi-turn, cancel, resume, switch and handoff, delegate.
 - [x] Z7 `am-driver-acp`.
-- [ ] Later: `am-driver-http` with zaratul's own tool loop.
+- [x] Z8 Hand-in (v0.2.0): `HandIn`, `HandInLedger`, `HandInText`, `HAND_IN_JS`; DSH and Claude Code adapters.
+- [ ] Z9 `am-driver-api`: a pure API-key backend with zaratul's own agent loop on an LLM client library (rig or
+  genai): provider calls, the file and shell tools under `Policy`, the hand-in through `HandInLedger` (a result tool
+  with a schema, refusals in the same conversation), request retries with backoff (`Retry-After`), usage and cost.
+  Harnesses configure it like any instance; nothing above the driver changes.
 
 ## 11. Architecture
 

@@ -148,6 +148,7 @@ impl Instance for AcpInstance {
             mcp: false,
             cancel: true,
             list_models: false,
+            hand_in: false,
         }
     }
 

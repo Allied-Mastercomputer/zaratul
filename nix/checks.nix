@@ -62,9 +62,12 @@ in
     touch $out
   '';
 
-  # the dsh driver's run policy plugin (node's own test runner, no packages)
+  # the hand-in ledger and the dsh driver's run policy plugin (node's own test runner, no packages), laid out as a
+  # run has them: the plugin beside the ledger it imports
   dsh-policy = pkgs.runCommand "${name}-check-dsh-policy" { nativeBuildInputs = [ pkgs.nodejs ]; } ''
-    node --test ${../crates/am-driver-dsh/src}/run_policy.test.mjs
+    mkdir js
+    cp ${../crates/am-driver-dsh/src}/*.mjs ${../crates/am-driver-claude-code/src}/*.mjs ${../crates/am-backend-proto/src}/*.mjs js/
+    node --test js/*.test.mjs
     touch $out
   '';
 

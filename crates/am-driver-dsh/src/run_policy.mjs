@@ -5,11 +5,17 @@
 // - writes only to the granted files and trees;
 // - shell: one command starting with a granted prefix, nothing chained or redirected;
 // - the web tools only when granted; every other tool is refused;
-// - after `maxTurns` model steps every tool is refused, so the agent hands in what it has.
+// - after `maxTurns` model steps every tool is refused, so the agent hands in what it has;
+// - a hand-in (`handIn`, the ledger in hand_in.mjs): each owed file is checked as it is written and a refusal comes
+//   back to the model in the same run (`tools/post-execute`); a run stopping while it owes a file is sent back
+//   (`agent/turn-stopping`); once every owed file is accepted only rewriting them is allowed, so the run ends.
 // Plain ESM, Node built-ins only.
 
-import { readFileSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import { existsSync, readFileSync } from 'node:fs'
 import { isAbsolute, normalize, resolve, sep } from 'node:path'
+
+import { HandIn } from './hand_in.mjs'
 
 export const name = 'run-policy'
 
@@ -50,11 +56,24 @@ function writes(tool, args) {
   return ['write', 'edit', 'apply_patch'].includes(tool) || (tool === 'str_replace_editor' && args?.command !== 'view')
 }
 
+/** The absolute paths a writing call writes. */
+export function writtenPaths(tool, args, cwd) {
+  const a = args ?? {}
+  const paths = tool === 'apply_patch' ? patchPaths(a.input) : [a.file_path ?? a.path]
+  return paths.filter(x => x !== undefined && x !== null).map(x => abs(String(x), cwd))
+}
+
 /** Why the call is refused, or undefined when it may run. Past the turn cap only writes the grants allow may run,
- *  so the agent can still hand in its output files. */
-export function refusal(policy, tool, args, turns) {
+ *  so the agent can still hand in its output files; once its hand-in is complete (`done`) only rewriting an owed
+ *  file may run. */
+export function refusal(policy, tool, args, turns, done = false) {
   const why = ruleRefusal(policy, tool, args)
   if (why !== undefined) return why
+  if (done) {
+    const owed = new Set(policy.handIn?.files ?? [])
+    const rewrite = writes(tool, args) && writtenPaths(tool, args, policy.cwd).every(p => owed.has(p))
+    if (!rewrite) return policy.handIn?.text?.done ?? 'your files are handed in: end the run now'
+  }
   if (policy.maxTurns && turns > policy.maxTurns && !writes(tool, args)) {
     return 'turn cap reached: only writing your output files is allowed now; hand in what you have'
   }
@@ -107,14 +126,34 @@ function ruleRefusal(policy, tool, args) {
   }
 }
 
+/** A harness message for the next step (the shape of dsh-llm's createUserMessage). */
+function userMessage(text) {
+  return Object.freeze({ id: randomUUID(), role: 'user', content: [{ type: 'text', text }], source: { kind: 'user' } })
+}
+
 export function apply(ctx, config) {
   const policy = load(config.policy)
+  const handIn = policy.handIn ? new HandIn(policy.handIn) : null
   let turns = 0
   ctx.on('session/event', (_session, event) => {
     if (event?.type === 'step/start') turns += 1
   })
   ctx.on('tools/pre-execute', async (exec, next) => {
-    const why = refusal(policy, exec.name, exec.arguments, turns)
+    const why = refusal(policy, exec.name, exec.arguments, turns, handIn?.complete() ?? false)
     return why === undefined ? next() : { kind: 'deny', reason: `Run policy: ${why}.` }
+  })
+  if (!handIn) return
+  ctx.on('tools/post-execute', async (exec, result, next) => {
+    const decision = await next()
+    if (result?.isError || !writes(exec.name, exec.arguments)) return decision
+    for (const path of writtenPaths(exec.name, exec.arguments, policy.cwd)) {
+      const feedback = handIn.written(path)
+      if (feedback !== undefined) return { kind: 'block', feedback: [{ type: 'text', text: feedback }] }
+    }
+    return decision
+  })
+  ctx.on('agent/turn-stopping', ({ agent }) => {
+    const message = handIn.nudge(existsSync)
+    if (message !== undefined) agent.steer(userMessage(message))
   })
 }
