@@ -165,6 +165,12 @@ impl Instance for DshInstance {
             cmd = cmd.env(k, v);
         }
         let mut parser = stream::DshStream::new(model);
-        run_streamed(self.runner.as_ref(), &cmd, request.timeout, cancel, &mut parser, on_event)
+        // DSH has no turn cap of its own: past the cap the run policy lets only writes through, and a run that still
+        // goes on is stopped here (its own flag, so the harness's flag stays as it is)
+        let stop = cancel.child();
+        if let Some(max) = request.policy.max_turns {
+            parser = parser.capped_at(max, stop.clone());
+        }
+        run_streamed(self.runner.as_ref(), &cmd, request.timeout, &stop, &mut parser, on_event)
     }
 }

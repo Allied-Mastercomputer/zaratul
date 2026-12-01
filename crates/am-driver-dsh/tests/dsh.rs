@@ -132,6 +132,25 @@ fn events_become_events_and_the_final_a_report() {
     assert_eq!(gone.finish(Exit::TimedOut, &UsageTally::default()).error.as_deref(), Some("timed out"));
 }
 
+#[test]
+fn a_run_past_its_turn_cap_is_stopped_and_reads_as_capped() {
+    let harness = Cancel::new();
+    let stop = harness.child();
+    let mut s = DshStream::new("m").capped_at(2, stop.clone());
+    let started = json!({"type": "status", "phase": "step_start"});
+    for _ in 0..2 + am_driver_dsh::stream::STEPS_PAST_CAP {
+        feed(&mut s, &started);
+    }
+    assert!(!stop.is_cancelled(), "the steps past the cap that may still write go on");
+    feed(&mut s, &started);
+    assert!(stop.is_cancelled());
+    assert!(!harness.is_cancelled(), "stopping the run leaves the harness's flag alone");
+    let report = s.finish(Exit::Cancelled, &UsageTally::default());
+    assert_eq!(report.error.as_deref(), Some(am_driver_dsh::stream::CAP_REASON));
+    let raw = report.raw.unwrap();
+    assert_eq!((raw["subtype"].as_str(), raw["num_turns"].as_u64()), (Some("error_max_turns"), Some(7)));
+}
+
 fn instance(program: FakeProgram, settings: &Settings) -> (Arc<FakeRunner>, Arc<dyn Instance>) {
     let runner = Arc::new(FakeRunner::new(move |cmd| {
         Ok(if cmd.args.first().is_some_and(|a| a == "--version") {
