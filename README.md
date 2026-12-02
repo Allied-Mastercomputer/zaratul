@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/assets/readme/logo.svg" alt="zaratul" width="480">
+</p>
+
 # zaratul
 
 Runs an agent harness's model work across several backends at once, with each request routed by alias and the
