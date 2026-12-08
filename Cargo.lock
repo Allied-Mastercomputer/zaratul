@@ -18,6 +18,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "am-agent-loop"
+version = "0.3.0"
+dependencies = [
+ "am-backend-proto",
+ "am-backend-testkit",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "am-backend-process"
 version = "0.3.0"
 dependencies = [

@@ -1,0 +1,32 @@
+//! A domain-free agent loop. An [`Agent`] runs turns: each turn appends the user's input to its [`Conversation`],
+//! then steps (one model call through [`am_backend_proto::ModelCall`], then the tool calls it asked for) until the
+//! model answers without a tool call, the step cap is reached, the turn is cancelled or a call fails.
+//!
+//! The host supplies everything domain-specific through ports: the tools ([`ToolHost`]), the system prompt
+//! ([`PromptSource`]) and the person who approves risky calls ([`Approvals`]). Everything the model will see is
+//! reported as a [`LoopEvent`] before the next request is built, so the host can log it. Input that arrives while a
+//! turn runs goes to the [`Inbox`] and is claimed by the next step.
+//!
+//! The history always stays paired: every tool call gets a result. A call the turn never dispatched gets
+//! [`ABORTED_BEFORE_DISPATCH`]; a call whose result was lost (a tool that panicked, a restored conversation that
+//! ended mid-call) gets [`OUTCOME_UNKNOWN`].
+
+mod agent;
+mod conversation;
+mod event;
+mod inbox;
+mod ports;
+
+pub use agent::{Agent, EndReason, LoopConfig, TurnEnd};
+pub use conversation::Conversation;
+pub use event::LoopEvent;
+pub use inbox::Inbox;
+pub use ports::{
+    ApprovalRequest, Approvals, Decision, Gate, NoApprovals, PromptSource, ToolHost, ToolInfo, ToolOutput,
+};
+
+/// The result of a tool call the turn stopped before dispatching.
+pub const ABORTED_BEFORE_DISPATCH: &str = "Not run: the turn stopped before this call was dispatched.";
+
+/// The result of a tool call that was dispatched but whose result was lost.
+pub const OUTCOME_UNKNOWN: &str = "Outcome unknown: the call was dispatched but its result was lost.";
