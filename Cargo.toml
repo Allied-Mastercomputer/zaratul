@@ -15,6 +15,10 @@ rustix = { version = "1", features = ["process"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
+# am-driver-api: the HTTP model client (default rustls TLS) and the runtime it keeps inside
+futures = "0.3"
+genai = "=0.7.7"
+tokio = { version = "1", features = ["rt-multi-thread", "time", "macros"] }
 
 # Strict lints: pedantic clippy as warnings, `-D warnings` in the gate (`nix flake check`). A crate opts in with
 # `[lints] workspace = true`; an exception is a local `#[allow(…, reason = "…")]`, never a crate-wide switch-off.

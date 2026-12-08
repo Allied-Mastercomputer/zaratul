@@ -3,6 +3,8 @@
 
 [graph]
 all-features = true
+# the systems the flake builds for; dependencies of other targets (Android, wasm) are not checked
+targets = ["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu", "x86_64-apple-darwin", "aarch64-apple-darwin"]
 
 [advisories]
 db-path = "$CARGO_HOME/advisory-dbs"

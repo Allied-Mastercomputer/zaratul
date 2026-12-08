@@ -45,7 +45,8 @@ in
     RUSTDOCFLAGS="-D warnings" cargo doc --offline --no-deps --workspace
   '';
 
-  test = check "test" { } "cargo test --offline --workspace";
+  # cacert: the API driver's HTTP client loads the system's root certificates when it is built
+  test = check "test" { inputs = [ pkgs.cacert ]; } "cargo test --offline --workspace";
 
   # the rules of lint/ast-grep (sgconfig.yml) over crates/, after their own tests
   astgrep = pkgs.runCommand "${name}-check-astgrep"
