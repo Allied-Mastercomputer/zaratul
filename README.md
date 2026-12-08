@@ -22,7 +22,8 @@ config section, builds requests and reads events.
   never runs looser than asked.
 - **Health before work.** Each instance reports whether it is installed, authenticated and which version, before
   anything runs.
-- **No async runtime required.** Calls block, and runs use std threads and channels.
+- **No async runtime required.** Calls block, and runs use std threads and channels; the API driver keeps its async
+  HTTP client inside.
 
 ## Drivers
 
@@ -31,6 +32,7 @@ config section, builds requests and reads events.
 | `am-driver-claude-code` | Claude Code: a run is one non-interactive `claude -p`, with the policy rendered as its flags and settings. |
 | `am-driver-dsh` | DSH (DeepSeek Harness): a run is one headless `dsh`, with the policy enforced by a generated plugin. |
 | `am-driver-acp` | Any [Agent Client Protocol](https://agentclientprotocol.com) agent over stdio, with permission requests answered from the policy. |
+| `am-driver-api` | A model over an HTTP API (OpenAI-compatible or Anthropic): one call at a time behind `ModelCall`, with retries and a cancel. |
 
 Adding a backend means adding a driver crate and registering it; no code matches on backend names.
 
@@ -42,7 +44,8 @@ Adding a backend means adding a driver crate and registering it; no code matches
 | `am-backend-router` | Drivers by kind, instances from configuration, requests routed by alias, capability checks, fallback and per-instance concurrency limits. |
 | `am-backend-process` | What subprocess backends share: finding the program, its environment, streaming its output under a timeout and a cancel flag. |
 | `am-backend-session` | Conversations over the router: a session bound to an instance, model switches with a transition policy, history handoff and delegation. |
-| `am-backend-testkit` | A scripted fake backend and the conformance cases every driver passes. |
+| `am-backend-testkit` | A scripted fake backend and model, and the conformance cases every driver and model client passes. |
+| `am-agent-loop` | A domain-free agent loop: turns of model calls and tool calls over the host's tools, prompt and approvals. |
 
 ## Configuration
 
@@ -76,8 +79,8 @@ The crates are taken by git tag:
 
 ```toml
 [dependencies]
-am-backend-router = { git = "https://github.com/Allied-Mastercomputer/zaratul", tag = "v0.3.0" }
-am-driver-claude-code = { git = "https://github.com/Allied-Mastercomputer/zaratul", tag = "v0.3.0" }
+am-backend-router = { git = "https://github.com/Allied-Mastercomputer/zaratul", tag = "v0.4.0" }
+am-driver-claude-code = { git = "https://github.com/Allied-Mastercomputer/zaratul", tag = "v0.4.0" }
 ```
 
 ```rust
