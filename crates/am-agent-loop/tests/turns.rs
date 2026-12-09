@@ -104,6 +104,7 @@ fn calls(list: &[(&str, &str)]) -> Scripted {
             stop: Stop::ToolUse,
             usage: Usage { input: 10, output: 2, ..Usage::default() },
             model: "fake".into(),
+            provider: None,
         },
     }
 }
@@ -220,6 +221,7 @@ fn a_cancel_during_the_stream_keeps_the_delivered_prefix() {
         stop: Stop::EndTurn,
         usage: Usage::default(),
         model: "fake".into(),
+        provider: None,
     };
     let model = FakeModel::new(vec![Scripted::Answer { events: words, end }]).delay(Duration::from_millis(50));
     let tools = Arc::new(Tools::default());

@@ -1,5 +1,6 @@
 //! The client: genai on a runtime of its own, behind the blocking [`ModelCall`].
 
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use am_backend_proto::{
@@ -8,7 +9,7 @@ use am_backend_proto::{
 };
 use futures::StreamExt;
 use genai::adapter::AdapterKind;
-use genai::chat::{ChatStreamEvent, ContentPart};
+use genai::chat::{ChatStreamEvent, ContentPart, FnSink};
 use genai::resolver::{AuthData, Endpoint, ServiceTargetResolver};
 use genai::{Client, ModelIden, ServiceTarget};
 
@@ -121,6 +122,15 @@ impl ApiClient {
     ) -> Result<CallEnd, (CallError, Option<Duration>)> {
         let cancelled = || (CallError::Cancelled, None);
         let (chat, options) = convert::request(request, &self.settings);
+        // a gateway names the provider that served the call in its first frames
+        let provider: Arc<Mutex<Option<String>>> = Arc::default();
+        let seen = Arc::clone(&provider);
+        let options = options.with_raw_frame_sink(FnSink::new(move |_, frame| {
+            let mut seen = seen.lock().unwrap_or_else(PoisonError::into_inner);
+            if seen.is_none() {
+                *seen = frame.json().and_then(|v| v.get("provider")?.as_str().map(str::to_string));
+            }
+        }));
         let start = self.client.exec_chat_stream(&request.model, chat, Some(&options));
         let response = tokio::select! {
             r = start => r.map_err(|e| convert::error(&e))?,
@@ -167,7 +177,8 @@ impl ApiClient {
                     }
                     let stop = convert::stop(end.captured_stop_reason.as_ref(), !calls.is_empty());
                     let usage = end.captured_usage.as_ref().map_or_else(Usage::default, convert::usage);
-                    return Ok(CallEnd { reply: Reply { text, calls }, stop, usage, model });
+                    let provider = provider.lock().unwrap_or_else(PoisonError::into_inner).clone();
+                    return Ok(CallEnd { reply: Reply { text, calls }, stop, usage, model, provider });
                 }
                 _ => {}
             }

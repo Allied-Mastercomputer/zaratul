@@ -46,6 +46,9 @@ pub enum LoopEvent {
         usage: Usage,
         /// The model that answered.
         model: String,
+        /// The provider that served it, when a gateway names it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        provider: Option<String>,
     },
     /// A model call failed.
     StepFailed {

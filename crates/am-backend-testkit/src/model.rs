@@ -52,7 +52,13 @@ impl Scripted {
 }
 
 fn end(reply: Reply, stop: Stop) -> CallEnd {
-    CallEnd { reply, stop, usage: Usage { input: 10, output: 2, ..Usage::default() }, model: "fake".to_string() }
+    CallEnd {
+        reply,
+        stop,
+        usage: Usage { input: 10, output: 2, ..Usage::default() },
+        model: "fake".to_string(),
+        provider: None,
+    }
 }
 
 /// A model that plays one scripted call per call, in order, and records each request. Past the script it says

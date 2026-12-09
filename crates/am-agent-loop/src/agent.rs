@@ -240,7 +240,13 @@ impl Agent {
         match result {
             Ok(end) => {
                 *usage = usage.plus(end.usage);
-                sink(LoopEvent::StepEnded { step, stop: end.stop.clone(), usage: end.usage, model: end.model });
+                sink(LoopEvent::StepEnded {
+                    step,
+                    stop: end.stop.clone(),
+                    usage: end.usage,
+                    model: end.model,
+                    provider: end.provider,
+                });
                 let calls = end.reply.calls.clone();
                 self.append(Message::Assistant { reply: end.reply }, sink);
                 if calls.is_empty() {

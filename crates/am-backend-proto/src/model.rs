@@ -165,6 +165,9 @@ pub struct CallEnd {
     pub usage: Usage,
     /// The model that answered, as the provider named it.
     pub model: String,
+    /// The provider that served the call, when a gateway names it (`OpenRouter`'s `provider`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider: Option<String>,
 }
 
 /// Why a call failed.
