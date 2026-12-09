@@ -1,4 +1,4 @@
-//! What the host supplies: tools, the system prompt, approvals.
+//! What the host supplies: tools, the system prompt, per-turn context, approvals.
 
 use am_backend_proto::{Cancel, Section, ToolCall, ToolSpec};
 use serde::{Deserialize, Serialize};
@@ -73,6 +73,24 @@ pub trait PromptSource: Send + Sync {
 impl PromptSource for Vec<Section> {
     fn sections(&self) -> Vec<Section> {
         self.clone()
+    }
+}
+
+/// Context the host adds to a turn, asked once as the turn starts. Its text goes before the person's input in the
+/// turn's user message, so it is appended to the conversation like any message and nothing sent earlier changes:
+/// the request prefix stays the same across turns and the provider's prompt cache keeps it.
+pub trait TurnContext: Send + Sync {
+    /// The text for this turn (`None`: nothing new to add).
+    fn context(&self) -> Option<String>;
+}
+
+/// No context: every turn's message is the input alone.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct NoContext;
+
+impl TurnContext for NoContext {
+    fn context(&self) -> Option<String> {
+        None
     }
 }
 

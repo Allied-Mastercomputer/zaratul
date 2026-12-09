@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use am_agent_loop::{
     Agent, ApprovalRequest, Approvals, Conversation, Decision, EndReason, Gate, Inbox, LoopConfig, LoopEvent, ToolHost,
-    ToolInfo, ToolOutput, ABORTED_BEFORE_DISPATCH, OUTCOME_UNKNOWN,
+    ToolInfo, ToolOutput, TurnContext, ABORTED_BEFORE_DISPATCH, OUTCOME_UNKNOWN,
 };
 use am_backend_proto::{CallEnd, CallError, Cancel, Event, Message, Reply, Section, Stop, ToolCall, ToolSpec, Usage};
 use am_backend_testkit::{FakeModel, Scripted};
@@ -336,4 +336,57 @@ fn an_unknown_tool_is_answered_as_an_error() {
     let mut a = agent(&model, &tools);
     run(&mut a, "go", &Cancel::new());
     assert_eq!(result_of(&a, "x"), Some(("There is no tool named fly.", true)));
+}
+
+/// Context that changes between turns: the first turn's block, none on the second, a new block on the third.
+struct Changing(Mutex<Vec<Option<String>>>);
+
+impl TurnContext for Changing {
+    fn context(&self) -> Option<String> {
+        let mut left = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if left.is_empty() {
+            None
+        } else {
+            left.remove(0)
+        }
+    }
+}
+
+#[test]
+fn every_request_extends_the_one_before_byte_for_byte() {
+    let model = FakeModel::new(vec![
+        Scripted::call_tool("c1", "read", json!({})),
+        Scripted::say("first"),
+        Scripted::say("second"),
+        Scripted::say("third"),
+    ]);
+    let tools = Arc::new(Tools::default());
+    let context =
+        Changing(Mutex::new(vec![Some("<state>one</state>".into()), None, Some("<state>two</state>".into())]));
+    let mut config = LoopConfig::new("fake");
+    config.cache_key = Some("conv-1".into());
+    let prompt = vec![Section::new("role", "You help.")];
+    let mut a =
+        Agent::new(Arc::new(model.clone()), tools.clone(), Arc::new(prompt), config).with_context(Arc::new(context));
+    for input in ["a", "b", "c"] {
+        run(&mut a, input, &Cancel::new());
+    }
+    let requests = model.requests();
+    assert_eq!(requests.len(), 4);
+    for pair in requests.windows(2) {
+        let (before, after) = (&pair[0], &pair[1]);
+        assert_eq!(before.system, after.system);
+        assert_eq!(before.tools, after.tools);
+        assert_eq!(after.cache_key.as_deref(), Some("conv-1"));
+        assert!(after.messages.starts_with(&before.messages), "a request rewrote what an earlier one sent");
+    }
+    let users: Vec<&str> = requests[3]
+        .messages
+        .iter()
+        .filter_map(|m| match m {
+            Message::User { text } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(users, ["<state>one</state>\n\na", "b", "<state>two</state>\n\nc"]);
 }

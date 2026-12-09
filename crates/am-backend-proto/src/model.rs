@@ -118,6 +118,10 @@ pub struct ModelRequest {
     pub max_tokens: Option<u32>,
     /// Thinking effort (`None`: the provider's default).
     pub thinking: Option<Effort>,
+    /// The conversation's prompt-cache key: requests that share it share a cache, and gateways route them to the
+    /// same provider (`None`: no key sent).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache_key: Option<String>,
 }
 
 impl ModelRequest {
@@ -131,6 +135,7 @@ impl ModelRequest {
             tools: Vec::new(),
             max_tokens: None,
             thinking: None,
+            cache_key: None,
         }
     }
 }

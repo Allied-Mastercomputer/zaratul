@@ -12,7 +12,8 @@ use crate::conversation::Conversation;
 use crate::event::LoopEvent;
 use crate::inbox::Inbox;
 use crate::ports::{
-    ApprovalRequest, Approvals, Decision, Gate, NoApprovals, PromptSource, ToolHost, ToolInfo, ToolOutput,
+    ApprovalRequest, Approvals, Decision, Gate, NoApprovals, NoContext, PromptSource, ToolHost, ToolInfo, ToolOutput,
+    TurnContext,
 };
 use crate::{ABORTED_BEFORE_DISPATCH, OUTCOME_UNKNOWN};
 
@@ -29,13 +30,22 @@ pub struct LoopConfig {
     pub thinking: Option<Effort>,
     /// The most read-only tool calls run at once.
     pub parallel: usize,
+    /// The prompt-cache key sent with every request (`None`: none), one per conversation.
+    pub cache_key: Option<String>,
 }
 
 impl LoopConfig {
     /// Calls to `model`, at most 50 steps a turn, up to 4 read-only calls at once.
     #[must_use]
     pub fn new(model: impl Into<String>) -> LoopConfig {
-        LoopConfig { model: model.into(), max_steps: 50, max_tokens: None, thinking: None, parallel: 4 }
+        LoopConfig {
+            model: model.into(),
+            max_steps: 50,
+            max_tokens: None,
+            thinking: None,
+            parallel: 4,
+            cache_key: None,
+        }
     }
 }
 
@@ -79,6 +89,7 @@ pub struct Agent {
     model: Arc<dyn ModelCall>,
     tools: Arc<dyn ToolHost>,
     prompt: Arc<dyn PromptSource>,
+    context: Arc<dyn TurnContext>,
     approvals: Arc<dyn Approvals>,
     config: LoopConfig,
     conversation: Conversation,
@@ -97,7 +108,8 @@ impl std::fmt::Debug for Agent {
 }
 
 impl Agent {
-    /// An agent with an empty conversation and no one to approve risky calls ([`NoApprovals`]).
+    /// An agent with an empty conversation, no turn context ([`NoContext`]) and no one to approve risky calls
+    /// ([`NoApprovals`]).
     #[must_use]
     pub fn new(
         model: Arc<dyn ModelCall>,
@@ -109,6 +121,7 @@ impl Agent {
             model,
             tools,
             prompt,
+            context: Arc::new(NoContext),
             approvals: Arc::new(NoApprovals),
             config,
             conversation: Conversation::default(),
@@ -121,6 +134,13 @@ impl Agent {
     #[must_use]
     pub fn with_approvals(mut self, approvals: Arc<dyn Approvals>) -> Agent {
         self.approvals = approvals;
+        self
+    }
+
+    /// The same adding `context` to each turn's message.
+    #[must_use]
+    pub fn with_context(mut self, context: Arc<dyn TurnContext>) -> Agent {
+        self.context = context;
         self
     }
 
@@ -146,7 +166,11 @@ impl Agent {
         self.turns += 1;
         let turn = self.turns;
         sink(LoopEvent::TurnStarted { turn });
-        self.append(Message::user(input), sink);
+        let text = match self.context.context() {
+            Some(context) => format!("{context}\n\n{input}"),
+            None => input.to_string(),
+        };
+        self.append(Message::user(text), sink);
         let mut usage = Usage::default();
         let mut steps = 0;
         let reason = loop {
@@ -197,6 +221,7 @@ impl Agent {
             tools: tools.iter().map(|t| t.spec.clone()).collect(),
             max_tokens: self.config.max_tokens,
             thinking: self.config.thinking,
+            cache_key: self.config.cache_key.clone(),
         };
         sink(LoopEvent::StepStarted { step });
         let mut partial = Reply::default();

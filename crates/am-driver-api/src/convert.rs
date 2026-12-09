@@ -4,14 +4,18 @@ use std::time::Duration;
 
 use am_backend_proto::{CallError, Effort, Message, ModelRequest, Stop, ToolCall, Usage};
 use genai::chat::{
-    ChatMessage, ChatOptions, ChatRequest, ContentPart, MessageContent, ReasoningEffort, StopReason, Tool, ToolResponse,
+    CacheControl, ChatMessage, ChatOptions, ChatRequest, ContentPart, MessageContent, ReasoningEffort, StopReason,
+    Tool, ToolResponse,
 };
+use serde_json::json;
+
+use crate::settings::{ApiSettings, Protocol};
 
 /// The longest provider body kept in an error.
 const BODY_LIMIT: usize = 2000;
 
-/// The genai request and options of `request`.
-pub(crate) fn request(request: &ModelRequest) -> (ChatRequest, ChatOptions) {
+/// The genai request and options of `request`, sent to an instance with `settings`.
+pub(crate) fn request(request: &ModelRequest, settings: &ApiSettings) -> (ChatRequest, ChatOptions) {
     let messages: Vec<ChatMessage> = request.messages.iter().map(message).collect();
     let mut chat = ChatRequest::new(messages);
     if !request.system.is_empty() {
@@ -38,6 +42,16 @@ pub(crate) fn request(request: &ModelRequest) -> (ChatRequest, ChatOptions) {
             Effort::Medium => ReasoningEffort::Medium,
             Effort::High => ReasoningEffort::High,
         });
+    }
+    if let Some(key) = &request.cache_key {
+        options = options.with_prompt_cache_key(key.clone());
+    }
+    if settings.cache_control {
+        options = match settings.protocol {
+            Protocol::Anthropic => options.with_cache_control(CacheControl::Ephemeral),
+            // the gateway's own top-level field; it moves the breakpoint forward as the conversation grows
+            Protocol::OpenAi => options.with_extra_body(json!({"cache_control": {"type": "ephemeral"}})),
+        };
     }
     (chat, options)
 }
@@ -166,8 +180,10 @@ mod tests {
             Message::ToolResult { id: "c1".into(), error: true, text: "no such word".into() },
         ];
         r.tools = vec![ToolSpec { name: "lookup".into(), description: "Look up.".into(), schema: json!({}) }];
-        let (chat, _) = request(&r);
+        let (chat, options) = request(&r, &settings(Protocol::OpenAi, false));
         assert_eq!(chat.system.as_deref(), Some("You help.\n\nBe brief."));
+        assert_eq!(options.prompt_cache_key, None);
+        assert_eq!(options.extra_body, None);
         assert_eq!(chat.messages.len(), 3);
         assert_eq!(chat.tools.as_ref().map(Vec::len), Some(1));
         let calls = chat.messages[1].content.tool_calls();
@@ -175,6 +191,23 @@ mod tests {
         assert_eq!(calls[0].call_id, "c1");
         let responses = chat.messages[2].content.tool_responses();
         assert_eq!(responses[0].content, "Error: no such word");
+    }
+
+    fn settings(protocol: Protocol, cache_control: bool) -> ApiSettings {
+        ApiSettings { protocol, base_url: None, key_env: "K".into(), models: Vec::new(), cache_control }
+    }
+
+    #[test]
+    fn the_cache_key_and_cache_control_reach_the_options() {
+        let mut r = ModelRequest::new("m");
+        r.cache_key = Some("book#agent".into());
+        let (_, options) = request(&r, &settings(Protocol::OpenAi, true));
+        assert_eq!(options.prompt_cache_key.as_deref(), Some("book#agent"));
+        assert_eq!(options.extra_body, Some(json!({"cache_control": {"type": "ephemeral"}})));
+        assert_eq!(options.cache_control, None);
+        let (_, options) = request(&r, &settings(Protocol::Anthropic, true));
+        assert_eq!(options.cache_control, Some(CacheControl::Ephemeral));
+        assert_eq!(options.extra_body, None);
     }
 
     #[test]

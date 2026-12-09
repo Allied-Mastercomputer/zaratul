@@ -120,7 +120,7 @@ impl ApiClient {
         streamed: &mut bool,
     ) -> Result<CallEnd, (CallError, Option<Duration>)> {
         let cancelled = || (CallError::Cancelled, None);
-        let (chat, options) = convert::request(request);
+        let (chat, options) = convert::request(request, &self.settings);
         let start = self.client.exec_chat_stream(&request.model, chat, Some(&options));
         let response = tokio::select! {
             r = start => r.map_err(|e| convert::error(&e))?,

@@ -3,7 +3,8 @@
 //! model answers without a tool call, the step cap is reached, the turn is cancelled or a call fails.
 //!
 //! The host supplies everything domain-specific through ports: the tools ([`ToolHost`]), the system prompt
-//! ([`PromptSource`]) and the person who approves risky calls ([`Approvals`]). Everything the model will see is
+//! ([`PromptSource`]), context added to each turn's message ([`TurnContext`]) and the person who approves risky
+//! calls ([`Approvals`]). Everything the model will see is
 //! reported as a [`LoopEvent`] before the next request is built, so the host can log it. Input that arrives while a
 //! turn runs goes to the [`Inbox`] and is claimed by the next step.
 //!
@@ -22,7 +23,8 @@ pub use conversation::Conversation;
 pub use event::LoopEvent;
 pub use inbox::Inbox;
 pub use ports::{
-    ApprovalRequest, Approvals, Decision, Gate, NoApprovals, PromptSource, ToolHost, ToolInfo, ToolOutput,
+    ApprovalRequest, Approvals, Decision, Gate, NoApprovals, NoContext, PromptSource, ToolHost, ToolInfo, ToolOutput,
+    TurnContext,
 };
 
 /// The result of a tool call the turn stopped before dispatching.

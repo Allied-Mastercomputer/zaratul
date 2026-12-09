@@ -22,6 +22,10 @@ pub struct ApiSettings {
     pub key_env: String,
     /// The model ids offered.
     pub models: Vec<String>,
+    /// Ask the provider to cache the prompt prefix (`cache_control`): on Anthropic's protocol a breakpoint after the
+    /// system prompt; on an `OpenAI`-compatible gateway the top-level field that places it on the last cacheable
+    /// block. Off by default: providers that cache on their own need nothing, and some refuse the field.
+    pub cache_control: bool,
 }
 
 impl ApiSettings {
@@ -35,6 +39,7 @@ impl ApiSettings {
         let base_url = reader.string("base_url")?;
         let key_env = reader.string("key_env")?;
         let models = reader.strings("models")?;
+        let cache_control = reader.boolean("cache_control")?.unwrap_or(false);
         reader.finish()?;
         let error = |message: String| DriverError::Settings { instance: id.to_string(), message };
         let protocol = match protocol.as_deref() {
@@ -44,7 +49,7 @@ impl ApiSettings {
         };
         let key_env = key_env.ok_or_else(|| error("key_env is required: the variable holding the key".into()))?;
         let base_url = base_url.map(|u| if u.ends_with('/') { u } else { format!("{u}/") });
-        Ok(ApiSettings { protocol, base_url, key_env, models })
+        Ok(ApiSettings { protocol, base_url, key_env, models, cache_control })
     }
 }
 
@@ -64,6 +69,8 @@ mod tests {
         assert_eq!(s.protocol, Protocol::OpenAi);
         assert_eq!(s.base_url.as_deref(), Some("https://example.test/v1/"));
         assert_eq!(s.models, ["m"]);
+        assert!(!s.cache_control);
+        assert!(read(json!({"key_env": "K", "cache_control": true})).unwrap().cache_control);
     }
 
     #[test]

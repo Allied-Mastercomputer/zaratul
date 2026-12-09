@@ -32,7 +32,7 @@ config section, builds requests and reads events.
 | `am-driver-claude-code` | Claude Code: a run is one non-interactive `claude -p`, with the policy rendered as its flags and settings. |
 | `am-driver-dsh` | DSH (DeepSeek Harness): a run is one headless `dsh`, with the policy enforced by a generated plugin. |
 | `am-driver-acp` | Any [Agent Client Protocol](https://agentclientprotocol.com) agent over stdio, with permission requests answered from the policy. |
-| `am-driver-api` | A model over an HTTP API (OpenAI-compatible or Anthropic): one call at a time behind `ModelCall`, with retries and a cancel. |
+| `am-driver-api` | A model over an HTTP API (OpenAI-compatible or Anthropic): one call at a time behind `ModelCall`, with retries, a cancel, a prompt-cache key and opt-in `cache_control`. |
 
 Adding a backend means adding a driver crate and registering it; no code matches on backend names.
 
@@ -45,7 +45,7 @@ Adding a backend means adding a driver crate and registering it; no code matches
 | `am-backend-process` | What subprocess backends share: finding the program, its environment, streaming its output under a timeout and a cancel flag. |
 | `am-backend-session` | Conversations over the router: a session bound to an instance, model switches with a transition policy, history handoff and delegation. |
 | `am-backend-testkit` | A scripted fake backend and model, and the conformance cases every driver and model client passes. |
-| `am-agent-loop` | A domain-free agent loop: turns of model calls and tool calls over the host's tools, prompt and approvals. |
+| `am-agent-loop` | A domain-free agent loop: turns of model calls and tool calls over the host's tools, prompt, per-turn context and approvals; every request extends the one before it, so the provider's prompt cache keeps the prefix. |
 
 ## Configuration
 

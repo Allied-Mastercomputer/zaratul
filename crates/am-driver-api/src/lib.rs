@@ -6,7 +6,9 @@
 //!
 //! Settings ([`ApiSettings`]): `protocol` (`openai`, the default, or `anthropic`), `base_url` (else the
 //! protocol's own endpoint), `key_env` (the variable holding the key, read from the harness's
-//! [`am_backend_proto::Env`], never the process environment) and `models` (the model ids offered).
+//! [`am_backend_proto::Env`], never the process environment), `models` (the model ids offered) and `cache_control`
+//! (ask the provider to cache the prompt prefix; off by default). A request's `cache_key` is sent as
+//! `prompt_cache_key` on the `OpenAI` protocol.
 
 mod client;
 mod convert;
