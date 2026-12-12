@@ -229,6 +229,7 @@ impl Sessions {
         let mut request = Request::new(text, binding.alias.clone(), binding.cwd.clone(), scratch);
         request.policy = binding.policy.clone();
         request.label = format!("{id}.turn.{n}");
+        request.resumable = binding.continuation.is_some();
         if continues {
             request.resume.clone_from(&resume);
         }

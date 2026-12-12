@@ -79,8 +79,8 @@ The crates are taken by git tag:
 
 ```toml
 [dependencies]
-am-backend-router = { git = "https://github.com/Allied-Mastercomputer/zaratul", tag = "v0.5.0" }
-am-driver-claude-code = { git = "https://github.com/Allied-Mastercomputer/zaratul", tag = "v0.5.0" }
+am-backend-router = { git = "https://github.com/Allied-Mastercomputer/zaratul", tag = "v0.6.0" }
+am-driver-claude-code = { git = "https://github.com/Allied-Mastercomputer/zaratul", tag = "v0.6.0" }
 ```
 
 ```rust

@@ -4,7 +4,7 @@
 //! paths take a leading `//`), each denial as a `--disallowedTools` rule, `dontAsk` permissions, no MCP servers, no
 //! slash commands, only project settings (a run starts in the folder the harness chose, so another project's
 //! instructions and hooks add nothing), the request's folders as `--add-dir`, the turn cap as `--max-turns`, a
-//! resume token as `--resume`. Its `--output-format stream-json` lines become events ([`stream::ClaudeStream`]).
+//! resume token as `--resume`, and `--no-session-persistence` for a run that is neither resumed nor resumable. Its `--output-format stream-json` lines become events ([`stream::ClaudeStream`]).
 //!
 //! A run with a hand-in gets Claude Code hooks checking its files while it goes ([`hand_in`]), where `node` is found.
 //!
@@ -133,6 +133,9 @@ impl ClaudeInstance {
         if let Some(token) = &request.resume {
             cmd.push("--resume".into());
             cmd.push(token.0.clone());
+        } else if !request.resumable {
+            // a one-shot run is never resumed: Claude Code keeps no session file for it
+            cmd.push("--no-session-persistence".into());
         }
         cmd
     }

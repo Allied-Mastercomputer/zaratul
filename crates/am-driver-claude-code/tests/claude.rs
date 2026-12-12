@@ -73,7 +73,15 @@ fn the_policy_renders_as_flags() {
             "/r",
             "--max-turns",
             "12",
+            "--no-session-persistence",
         ]
+    );
+    let mut kept = req.clone();
+    kept.resumable = true;
+    let run = Run { request: &kept, instance: &id, model: "sonnet" };
+    assert!(
+        !ClaudeInstance::command(Path::new("claude"), &run, None).contains(&"--no-session-persistence".to_string()),
+        "a session turn keeps its session file for the next turn"
     );
     let mut resumed = req.clone();
     resumed.resume = Some(ResumeToken("s-1".into()));
@@ -83,6 +91,7 @@ fn the_policy_renders_as_flags() {
         "s-1"
     );
     let with_hooks = ClaudeInstance::command(Path::new("claude"), &run, Some(Path::new("/s/settings.json")));
+    assert!(!with_hooks.contains(&"--no-session-persistence".to_string()), "a resumed run keeps saving");
     assert!(with_hooks.windows(2).any(|w| w == ["--settings", "/s/settings.json"]), "the hand-in hooks load");
 }
 

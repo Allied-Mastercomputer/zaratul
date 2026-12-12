@@ -24,12 +24,15 @@ pub struct Request {
     pub timeout: Option<Duration>,
     /// Continue an earlier run of the same instance.
     pub resume: Option<ResumeToken>,
+    /// The harness will continue this run later (a turn of a multi-turn session): the backend keeps what a resume
+    /// needs. A run that is neither resumed nor resumable leaves nothing behind for a resume.
+    pub resumable: bool,
     /// The harness's id for the run (`021.write.1`), carried into logs.
     pub label: String,
 }
 
 impl Request {
-    /// A request with no rules, no extra folders, no timeout and no resume.
+    /// A request with no rules, no extra folders, no timeout, no resume and nothing kept for one.
     #[must_use]
     pub fn new(prompt: impl Into<String>, alias: Alias, cwd: PathBuf, scratch: PathBuf) -> Request {
         Request {
@@ -41,6 +44,7 @@ impl Request {
             scratch,
             timeout: None,
             resume: None,
+            resumable: false,
             label: String::new(),
         }
     }
