@@ -41,6 +41,7 @@ Adding a backend means adding a driver crate and registering it; no code matches
 | Crate | Purpose |
 |---|---|
 | `am-backend-proto` | The types and ports a harness and a backend share: requests, policy, events, reports, capabilities, health. No I/O. |
+| `am-routing` | The routing section host harnesses share: runners and the models they offer, profiles, layers, profile selection, load checks, explain, and the router configuration it yields. |
 | `am-backend-router` | Drivers by kind, instances from configuration, requests routed by alias, capability checks, fallback and per-instance concurrency limits. |
 | `am-backend-process` | What subprocess backends share: finding the program, its environment, streaming its output under a timeout and a cancel flag. |
 | `am-backend-session` | Conversations over the router: a session bound to an instance, model switches with a transition policy, history handoff and delegation. |
@@ -49,29 +50,58 @@ Adding a backend means adding a driver crate and registering it; no code matches
 
 ## Configuration
 
-A harness embeds one section in its own config file and passes it to the router:
+A harness embeds one routing section, read from each of its layers (built-in defaults, the user's file, the
+project's, a member's, the environment) and passed to `am-routing`:
 
 ```toml
-[backends.claude]
-driver = "claude-code"
-max_concurrent = 2
+[runners.claude]               # another harness's CLI; its built-in models: strong=opus, main=sonnet, cheap=haiku
+kind = "claude-code"
 
-[backends.dsh-deepseek]
-driver = "dsh"
+[runners.dsh-deepseek]
+kind = "dsh"
 profile = "headless"
 max_concurrent = 4
+models = { main = "deepseek-official/deepseek-chat", cheap = "deepseek-official/deepseek-flash" }
 
-[backends.gemini]
-driver = "acp"
-command = ["gemini", "--experimental-acp"]
+[runners.provider-x]           # a direct key: only the variable's name, never the key
+kind = "api"
+protocol = "openai"
+key_env = "PROVIDER_X_KEY"
+offers = ["x-reasoner", "x-chat", "x-flash"]
+models = { main = "x-chat", agent = "x-chat" }
 
-[models]
-strong = { backend = "claude", model = "opus" }
-main   = { backend = "claude", model = "sonnet" }
-cheap  = { backend = "dsh-deepseek", model = "deepseek-official/deepseek-flash", fallback = [{ backend = "gemini", model = "gemini-flash" }] }
+[runners.session]              # the session that called the harness over MCP
+kind = "host"
+host = "claude-code"
+dispatch = "subagent"          # or "inline": the session writes the step itself
+
+[profiles.default]
+strong = "claude"
+main = "dsh-deepseek"
+cheap = { runner = "dsh-deepseek", fallback = ["claude"] }
+agent = "provider-x"           # the in-app chat
+
+[profiles.plugin]
+strong = "session"
+main = "session"
+cheap = "session"
+
+[routing]
+profile = "default"
+hosts = { claude-code = "plugin" }
 ```
 
-Loading validates the section: an unknown driver, an unknown instance or an alias with no route is an error.
+- A **runner** is where a step runs; `offers` lists every model it can run (the values of `models` when absent) and
+  `models` is each alias's model there. A route may only name a model its runner offers.
+- A **profile** routes each alias to a runner, with an optional model and fallbacks. One profile runs:
+  `--profile` or `--runner` (every alias on one runner), then the harness's profile variable, then
+  `routing.hosts.<caller>`, then `routing.profile`, then `default`.
+- Layers merge runners key by key and profiles alias by alias.
+- Every problem is collected and the whole profile is refused; the explain view says, for each alias, where it runs,
+  on which model, and where each came from.
+- Each harness picks `subagent` or `inline` for its host runner in its own defaults, and marks the steps that need a
+  clean context (those never run `inline`).
+- The router's older section (`[backends]` + `[models]`) is read as a layer with a hint per table.
 
 ## Use
 
@@ -79,8 +109,9 @@ The crates are taken by git tag:
 
 ```toml
 [dependencies]
-am-backend-router = { git = "https://github.com/Allied-Mastercomputer/zaratul", tag = "v0.6.0" }
-am-driver-claude-code = { git = "https://github.com/Allied-Mastercomputer/zaratul", tag = "v0.6.0" }
+am-routing = { git = "https://github.com/Allied-Mastercomputer/zaratul", tag = "v0.7.0" }
+am-backend-router = { git = "https://github.com/Allied-Mastercomputer/zaratul", tag = "v0.7.0" }
+am-driver-claude-code = { git = "https://github.com/Allied-Mastercomputer/zaratul", tag = "v0.7.0" }
 ```
 
 ```rust
@@ -88,7 +119,10 @@ let registry = Registry::new()
     .with(ClaudeCode::new())
     .with(Dsh::new())
     .with(Acp::new());
-let config: Config = toml::from_str(section)?;          // the section the harness embeds
+let mut layers = Layers::new();
+for (name, text) in harness_layers { layers.push(name, toml::from_str(text)?); } // defaults, user, project, …
+let resolved = resolve(&layers, &choice, &steps, &registry, &env)?; // one profile, checked whole
+let config = resolved.router_config();                  // the targets a driver runs
 let router = Router::new(&registry, config, &Env::new())?; // validates the configuration
 let plan = router.plan(request)?;                       // picks instance and model, checks the policy; starts nothing
 let handle = router.start(plan);                        // the run goes on its own thread

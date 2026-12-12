@@ -33,7 +33,11 @@ Non-goals:
 |---|---|
 | driver | code that knows one kind of program or provider (`claude-code`, `dsh`, `acp`, later `http`) |
 | instance | one configured use of a driver with its own id and settings (`dsh-deepseek`, `dsh-openrouter`); several per driver |
-| alias | a name the harness uses for a model choice (`strong`, `main`, `cheap`); config maps it to instance + model |
+| alias | a name the harness uses for a model choice (`strong`, `main`, `cheap`); a profile maps it to a runner + model |
+| runner | where a model step runs: an instance of a driver kind, or `host`, the session that called the harness over MCP |
+| offers | every model id a runner can run; a route may only name one of them |
+| profile | each alias's runner, model and fallbacks; one profile per run |
+| dispatch | how a `host` runner runs a step: `subagent` (a new subagent on the alias's model) or `inline` (the calling session itself) |
 | request | one unit of work: prompt, alias, policy, folders, timeout, optional resume |
 | run | a request being executed by one instance; streams events, ends with a report |
 | session | several runs that share a conversation (multi-turn chat); milestone Z6 |
@@ -47,6 +51,7 @@ All crates are `am-*` like the other shared families, MIT OR Apache-2.0, no appl
 | Crate | Holds | Depends on |
 |---|---|---|
 | `am-backend-proto` | types only: `Request`, `Policy`, `Tool`, `Grant`, `Deny`, `Event`, `Usage`, `Report`, `Exit`, `Capabilities`, `Need`, `Health`, `InstanceId`, `Alias`, errors; the `Driver` and `Instance` traits | serde, thiserror |
+| `am-routing` | the routing section: layers, profile selection, load checks against the harness's step table, explain, and the `Config` it yields for the router | proto, router |
 | `am-backend-router` | `Registry` (drivers by kind), `Config` (serde section the harness embeds), `Router` (instances opened lazily, route alias → instance + model, capability check, fallback, per-instance concurrency limit), `Handle` for a started run (events, cancel, wait) | proto |
 | `am-backend-process` | plumbing shared by subprocess drivers: find the executable, a minimal child environment, scratch folders per run, line-stream parsing with a `StreamParser` trait, timeout and kill | proto |
 | `am-driver-claude-code` | `claude -p --output-format stream-json`: flags and settings from the policy, stream parser, report | proto, process |
@@ -110,31 +115,65 @@ no process environment of their own.
 
 ## 5. Configuration
 
-The harness embeds one section in its own config file and passes it as `am_backend_router::Config`:
+A harness embeds one routing section, read from each of its layers (built-in defaults, the user's file, the
+project's, a member's, the environment) and passed to `am-routing`:
 
 ```toml
-[backends.claude]
-driver = "claude-code"
-max_concurrent = 2
+[runners.claude]               # another harness's CLI; its built-in models: strong=opus, main=sonnet, cheap=haiku
+kind = "claude-code"
 
-[backends.dsh-deepseek]
-driver = "dsh"
+[runners.dsh-deepseek]
+kind = "dsh"
 profile = "headless"
 max_concurrent = 4
+models = { main = "deepseek-official/deepseek-chat", cheap = "deepseek-official/deepseek-flash" }
 
-[backends.gemini]
-driver = "acp"
-command = ["gemini", "--experimental-acp"]
+[runners.provider-x]           # a direct key: only the variable's name, never the key
+kind = "api"
+protocol = "openai"
+key_env = "PROVIDER_X_KEY"
+offers = ["x-reasoner", "x-chat", "x-flash"]
+models = { main = "x-chat", agent = "x-chat" }
 
-[models]
-strong = { backend = "claude", model = "opus" }
-main   = { backend = "claude", model = "sonnet" }
-cheap  = { backend = "dsh-deepseek", model = "deepseek-official/deepseek-flash", fallback = [{ backend = "gemini", model = "gemini-flash" }] }
+[runners.session]              # the session that called the harness over MCP
+kind = "host"
+host = "claude-code"
+dispatch = "subagent"          # or "inline": the session writes the step itself
+
+[profiles.default]
+strong = "claude"
+main = "dsh-deepseek"
+cheap = { runner = "dsh-deepseek", fallback = ["claude"] }
+agent = "provider-x"           # the in-app chat
+
+[profiles.plugin]
+strong = "session"
+main = "session"
+cheap = "session"
+
+[routing]
+profile = "default"
+hosts = { claude-code = "plugin" }
 ```
 
-Validation at load: unknown driver, unknown instance, alias with no route, a driver setting the driver does not know.
-An override (`Router::pin`: every alias on instance X, with the models of its `aliases = { strong = "opus" }` table)
-exists for a harness's `--backend` flag.
+- A **runner** is where a step runs; `offers` lists every model it can run (the values of `models` when absent) and
+  `models` is each alias's model there. A route may only name a model its runner offers.
+- A **profile** routes each alias to a runner, with an optional model and fallbacks. One profile runs:
+  `--profile` or `--runner` (every alias on one runner), then the harness's profile variable, then
+  `routing.hosts.<caller>`, then `routing.profile`, then `default`.
+- Layers merge runners key by key and profiles alias by alias.
+- Every problem is collected and the whole profile is refused; the explain view says, for each alias, where it runs,
+  on which model, and where each came from.
+- Each harness picks `subagent` or `inline` for its host runner in its own defaults, and marks the steps that need a
+  clean context (those never run `inline`).
+- The router's older section (`[backends]` + `[models]`) is read as a layer with a hint per table.
+
+`am-routing` turns the layers into a `Resolved` table: each alias's targets run on a driver, are handed out to the
+calling session (`host`), or serve the in-app chat (an `api` runner through the model client). Its
+`router_config()` is the `am_backend_router::Config` (`[backends]` + `[models]`) the router loads, so drivers keep
+checking their own settings. A `host` runner is a route's only target: a handed-out step cannot fail over. What the
+engine cannot verify for a `host` runner (which model ran, whether the context was clean) is shown as asked, not as
+verified.
 
 ## 6. Policy and capabilities
 
@@ -235,4 +274,7 @@ links the router (and the session layer when it chats) and the drivers it wants;
 - `Policy` tools are one closed enum (Read, Write, Edit, Grep, Glob, Bash, WebSearch, WebFetch); each driver maps it
   onto its program's tool names. A harness never names a program's tools.
 - One thread per started run, bounded by `max_concurrent` per instance; a pool can come later behind the same API.
+- Routing is one section for every host harness: runners, the models they offer, profiles. The shared code offers
+  every mode (driver, `host` with `subagent` or `inline`, `api`); each harness picks its own in its defaults layer.
+- A key is never written in a file: an `api` runner names the variable that holds it (`key_env`).
 - `Report.raw` stays: the program's own final record, verbatim, beside the normalised fields.
