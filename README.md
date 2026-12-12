@@ -42,6 +42,7 @@ Adding a backend means adding a driver crate and registering it; no code matches
 |---|---|
 | `am-backend-proto` | The types and ports a harness and a backend share: requests, policy, events, reports, capabilities, health. No I/O. |
 | `am-routing` | The routing section host harnesses share: runners and the models they offer, profiles, layers, profile selection, load checks, explain, and the router configuration it yields. |
+| `am-handout` | A model step a host harness hands to the session that called it, and takes back: the shared contract (one JSON shape), how the session runs it, the check that its files were written, the one pending hand-out and the guard's question. |
 | `am-backend-router` | Drivers by kind, instances from configuration, requests routed by alias, capability checks, fallback and per-instance concurrency limits. |
 | `am-backend-process` | What subprocess backends share: finding the program, its environment, streaming its output under a timeout and a cancel flag. |
 | `am-backend-session` | Conversations over the router: a session bound to an instance, model switches with a transition policy, history handoff and delegation. |
@@ -109,9 +110,9 @@ The crates are taken by git tag:
 
 ```toml
 [dependencies]
-am-routing = { git = "https://github.com/Allied-Mastercomputer/zaratul", tag = "v0.7.0" }
-am-backend-router = { git = "https://github.com/Allied-Mastercomputer/zaratul", tag = "v0.7.0" }
-am-driver-claude-code = { git = "https://github.com/Allied-Mastercomputer/zaratul", tag = "v0.7.0" }
+am-routing = { git = "https://github.com/Allied-Mastercomputer/zaratul", tag = "v0.8.0" }
+am-backend-router = { git = "https://github.com/Allied-Mastercomputer/zaratul", tag = "v0.8.0" }
+am-driver-claude-code = { git = "https://github.com/Allied-Mastercomputer/zaratul", tag = "v0.8.0" }
 ```
 
 ```rust

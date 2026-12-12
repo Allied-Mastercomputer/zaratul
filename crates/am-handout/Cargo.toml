@@ -1,0 +1,16 @@
+[package]
+name = "am-handout"
+description = "A model step handed to the session that called a host harness, and taken back: the contract, its pending file, the check that it was written, the guard's question"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[dependencies]
+am-routing = { path = "../am-routing" }
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

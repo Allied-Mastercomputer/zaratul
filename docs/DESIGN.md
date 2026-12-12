@@ -276,5 +276,8 @@ links the router (and the session layer when it chats) and the drivers it wants;
 - One thread per started run, bounded by `max_concurrent` per instance; a pool can come later behind the same API.
 - Routing is one section for every host harness: runners, the models they offer, profiles. The shared code offers
   every mode (driver, `host` with `subagent` or `inline`, `api`); each harness picks its own in its defaults layer.
+- Handing a step to the calling session and taking it back is one crate (`am-handout`) for every host harness:
+  the contract, how the session runs it, the written check and the pending file; each harness keeps only when it
+  pauses, how it resumes and how it checks a result.
 - A key is never written in a file: an `api` runner names the variable that holds it (`key_env`).
 - `Report.raw` stays: the program's own final record, verbatim, beside the normalised fields.
