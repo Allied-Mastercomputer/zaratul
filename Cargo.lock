@@ -19,7 +19,7 @@ dependencies = [
 
 [[package]]
 name = "am-agent-loop"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "am-backend-proto",
  "am-backend-testkit",
@@ -29,7 +29,7 @@ dependencies = [
 
 [[package]]
 name = "am-backend-process"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "am-backend-proto",
  "rustix",
@@ -38,7 +38,7 @@ dependencies = [
 
 [[package]]
 name = "am-backend-proto"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -47,7 +47,7 @@ dependencies = [
 
 [[package]]
 name = "am-backend-router"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "am-backend-proto",
  "am-backend-testkit",
@@ -58,7 +58,7 @@ dependencies = [
 
 [[package]]
 name = "am-backend-session"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "am-backend-proto",
  "am-backend-router",
@@ -70,7 +70,7 @@ dependencies = [
 
 [[package]]
 name = "am-backend-testkit"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "am-backend-proto",
  "serde_json",
@@ -78,7 +78,7 @@ dependencies = [
 
 [[package]]
 name = "am-driver-acp"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "am-backend-process",
  "am-backend-proto",
@@ -88,7 +88,7 @@ dependencies = [
 
 [[package]]
 name = "am-driver-api"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "am-backend-proto",
  "am-backend-testkit",
@@ -100,7 +100,7 @@ dependencies = [
 
 [[package]]
 name = "am-driver-claude-code"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "am-backend-process",
  "am-backend-proto",
@@ -110,12 +110,24 @@ dependencies = [
 
 [[package]]
 name = "am-driver-dsh"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "am-backend-process",
  "am-backend-proto",
  "am-backend-testkit",
  "serde_json",
+]
+
+[[package]]
+name = "am-routing"
+version = "0.7.0"
+dependencies = [
+ "am-backend-proto",
+ "am-backend-router",
+ "am-backend-testkit",
+ "serde",
+ "serde_json",
+ "thiserror",
 ]
 
 [[package]]
