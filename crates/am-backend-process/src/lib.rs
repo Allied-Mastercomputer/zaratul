@@ -9,7 +9,7 @@ mod find;
 mod runner;
 mod streamed;
 
-pub use duplex::{Duplex, DuplexRunner, FakeDuplexRunner, Received, Reply, Responder};
+pub use duplex::{Duplex, DuplexRunner, FakeDuplexRunner, Received, Reply, Responder, INPUT_CLOSED, INTERRUPTED};
 pub use fake::{FakeProgram, FakeRunner};
 pub use find::{child_env, find_executable, fresh_folder, version};
 pub use runner::{Cmd, Output, ProcessRunner, Streamed, SystemRunner};

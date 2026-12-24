@@ -160,6 +160,17 @@ pub(crate) fn kill(child: &mut Child) {
     let _ = child.kill();
 }
 
+/// Send the child SIGINT, as a terminal's Ctrl-C does; its own children are left to it.
+pub(crate) fn interrupt(child: &Child) {
+    #[cfg(unix)]
+    {
+        let pid = rustix::process::Pid::from_child(child);
+        let _ = rustix::process::kill_process(pid, rustix::process::Signal::INT);
+    }
+    #[cfg(not(unix))]
+    let _ = child;
+}
+
 fn join_writer(writer: Option<StdinWriter>) {
     if let Some(w) = writer {
         // A program may exit without reading its whole stdin; that is its answer, not a pipe failure.

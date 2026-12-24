@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use am_backend_proto::Exit;
 
-use crate::runner::{exit_of, kill};
+use crate::runner::{exit_of, interrupt, kill};
 use crate::{Cmd, SystemRunner};
 
 /// What waiting for a line gave.
@@ -35,6 +35,13 @@ pub trait Duplex: Send {
 
     /// The next stdout line, waiting at most `wait`.
     fn receive(&mut self, wait: Duration) -> Received;
+
+    /// Close its stdin: it learns that no more lines come.
+    fn close_input(&mut self);
+
+    /// Ask it to stop what it is doing and end (SIGINT, to the program alone); it may still print. Where there are no
+    /// signals this does nothing, and the caller goes on to [`Duplex::kill`].
+    fn interrupt(&mut self);
 
     /// Stop it and every process it started.
     fn kill(&mut self);
@@ -76,6 +83,14 @@ impl Duplex for SystemDuplex {
             Err(RecvTimeoutError::Timeout) => Received::Nothing,
             Err(RecvTimeoutError::Disconnected) => Received::Closed,
         }
+    }
+
+    fn close_input(&mut self) {
+        self.stdin = None;
+    }
+
+    fn interrupt(&mut self) {
+        interrupt(&self.child);
     }
 
     fn kill(&mut self) {
@@ -153,7 +168,13 @@ impl Reply {
     }
 }
 
-/// A scripted program: given each line written to it, what it does.
+/// What a scripted program is given when it is interrupted, in place of a line.
+pub const INTERRUPTED: &str = "\u{3}";
+
+/// What a scripted program is given when its input is closed, in place of a line.
+pub const INPUT_CLOSED: &str = "\u{4}";
+
+/// A scripted program: given each line written to it ([`INTERRUPTED`] and [`INPUT_CLOSED`] too), what it does.
 pub type Responder = Box<dyn FnMut(&str) -> Reply + Send>;
 
 type Factory = dyn Fn(&Cmd) -> io::Result<Responder> + Send + Sync;
@@ -202,6 +223,17 @@ struct FakeDuplex {
     exited: Option<i32>,
 }
 
+impl FakeDuplex {
+    fn hear(&mut self, line: &str) {
+        if self.killed || self.exited.is_some() {
+            return;
+        }
+        let reply = (self.respond)(line);
+        self.queue.extend(reply.lines);
+        self.exited = reply.exit;
+    }
+}
+
 impl Duplex for FakeDuplex {
     fn send(&mut self, line: &str) -> io::Result<()> {
         if self.killed {
@@ -211,9 +243,7 @@ impl Duplex for FakeDuplex {
             return Err(io::Error::other("exited"));
         }
         self.written.lock().unwrap_or_else(PoisonError::into_inner).push(line.to_string());
-        let reply = (self.respond)(line);
-        self.queue.extend(reply.lines);
-        self.exited = reply.exit;
+        self.hear(line);
         Ok(())
     }
 
@@ -229,6 +259,14 @@ impl Duplex for FakeDuplex {
             thread::sleep(wait.min(Duration::from_millis(5)));
             Received::Nothing
         }
+    }
+
+    fn close_input(&mut self) {
+        self.hear(INPUT_CLOSED);
+    }
+
+    fn interrupt(&mut self) {
+        self.hear(INTERRUPTED);
     }
 
     fn kill(&mut self) {
