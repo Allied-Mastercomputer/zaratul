@@ -18,8 +18,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "am-agent-claude-code"
+version = "0.9.0"
+dependencies = [
+ "am-agent-loop",
+ "am-backend-process",
+ "am-backend-proto",
+ "am-backend-session",
+ "am-backend-testkit",
+ "am-driver-claude-code",
+ "serde_json",
+ "uuid",
+]
+
+[[package]]
 name = "am-agent-loop"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "am-backend-proto",
  "am-backend-testkit",
@@ -29,7 +43,7 @@ dependencies = [
 
 [[package]]
 name = "am-backend-process"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "am-backend-proto",
  "rustix",
@@ -38,7 +52,7 @@ dependencies = [
 
 [[package]]
 name = "am-backend-proto"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -47,7 +61,7 @@ dependencies = [
 
 [[package]]
 name = "am-backend-router"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "am-backend-proto",
  "am-backend-testkit",
@@ -58,7 +72,7 @@ dependencies = [
 
 [[package]]
 name = "am-backend-session"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "am-backend-proto",
  "am-backend-router",
@@ -70,15 +84,16 @@ dependencies = [
 
 [[package]]
 name = "am-backend-testkit"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
+ "am-agent-loop",
  "am-backend-proto",
  "serde_json",
 ]
 
 [[package]]
 name = "am-driver-acp"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "am-backend-process",
  "am-backend-proto",
@@ -88,7 +103,7 @@ dependencies = [
 
 [[package]]
 name = "am-driver-api"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "am-backend-proto",
  "am-backend-testkit",
@@ -100,7 +115,7 @@ dependencies = [
 
 [[package]]
 name = "am-driver-claude-code"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "am-backend-process",
  "am-backend-proto",
@@ -110,7 +125,7 @@ dependencies = [
 
 [[package]]
 name = "am-driver-dsh"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "am-backend-process",
  "am-backend-proto",
@@ -120,7 +135,7 @@ dependencies = [
 
 [[package]]
 name = "am-handout"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "am-routing",
  "serde",
@@ -129,7 +144,7 @@ dependencies = [
 
 [[package]]
 name = "am-routing"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "am-backend-proto",
  "am-backend-router",

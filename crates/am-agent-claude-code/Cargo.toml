@@ -1,0 +1,23 @@
+[package]
+name = "am-agent-claude-code"
+description = "A session's turns run by the Claude Code program under the host's own prompt, tools, approvals and history"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[dependencies]
+am-agent-loop = { path = "../am-agent-loop" }
+am-backend-process = { path = "../am-backend-process" }
+am-backend-proto = { path = "../am-backend-proto" }
+am-backend-session = { path = "../am-backend-session" }
+am-driver-claude-code = { path = "../am-driver-claude-code" }
+serde_json.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+am-backend-testkit = { path = "../am-backend-testkit" }
+
+[lints]
+workspace = true

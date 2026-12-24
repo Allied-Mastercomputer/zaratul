@@ -46,6 +46,7 @@ Adding a backend means adding a driver crate and registering it; no code matches
 | `am-backend-router` | Drivers by kind, instances from configuration, requests routed by alias, capability checks, fallback and per-instance concurrency limits. |
 | `am-backend-process` | What subprocess backends share: finding the program, its environment, streaming its output under a timeout and a cancel flag. |
 | `am-backend-session` | Conversations over the router: a session bound to an instance, model switches with a transition policy, history handoff and delegation. |
+| `am-agent-claude-code` | A chat whose turns the Claude Code program runs on the person's own login, under the host's prompt, tools, approvals and history: a `TurnRunner` beside the API loop, going on from the program's session or from a handoff. |
 | `am-backend-testkit` | A scripted fake backend and model, and the conformance cases every driver and model client passes. |
 | `am-agent-loop` | A domain-free agent loop: turns of model calls and tool calls over the host's tools, prompt, per-turn context and approvals; every request extends the one before it, so the provider's prompt cache keeps the prefix. |
 
@@ -149,5 +150,3 @@ that no crate names an application. No real model is called in the gate: drivers
 and the scripted fake in `am-backend-testkit`.
 
 ## License
-
-MIT OR Apache-2.0, at your option.

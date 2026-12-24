@@ -59,6 +59,8 @@ All crates are `am-*` like the other shared families, MIT OR Apache-2.0, no appl
 | `am-driver-acp` | any Agent Client Protocol agent over stdio (Gemini CLI, Goose, OpenCode, Kiro, Claude Code and Codex through their ACP adapters) | proto, process, agent-client-protocol |
 | `am-backend-testkit` | `FakeDriver` (scripted events, failures, delays), the conformance suite every driver runs, recorded-stream fixtures | proto, router |
 | `am-backend-session` (Z6) | multi-turn sessions over the router: bind, switch, handoff, delegate | proto, router |
+| `am-agent-loop` | a session's turns: `TurnRunner` (what a host holds), `Agent` (the loop over a `ModelCall`), `Dispatch` (gate, approval and tool for every call) | proto |
+| `am-agent-claude-code` | a `TurnRunner` whose turns the Claude Code program runs on the person's own login, with the host's prompt, tools and history | agent-loop, session (the handoff), driver-claude-code (its lines), process |
 | `am-driver-http` (later) | a provider API driven by zaratul's own tool loop, tools enforcing the policy themselves | proto, an HTTP client |
 
 ## 4. API sketch
@@ -279,5 +281,12 @@ links the router (and the session layer when it chats) and the drivers it wants;
 - Handing a step to the calling session and taking it back is one crate (`am-handout`) for every host harness:
   the contract, how the session runs it, the written check and the pending file; each harness keeps only when it
   pauses, how it resumes and how it checks a result.
+- A chat has two ways to run a turn behind one `TurnRunner`: the loop on an API key, or a program with its own loop.
+  The host's history is the record for both. The program's session is a shortcut (`Native`), used only while its digest
+  of the history still holds; otherwise the turn carries a handoff.
+- Every tool call of a chat passes `Dispatch`, whichever way runs the turn, so what may run is decided once. A call
+  runs only after the message asking for it is complete and in the history, though a program may send it earlier.
+- A driver of a program that chats is proved on recorded runs of the real program (`tests/record.py`), and both ways
+  pass one list of cases (`check_runner`).
 - A key is never written in a file: an `api` runner names the variable that holds it (`key_env`).
 - `Report.raw` stays: the program's own final record, verbatim, beside the normalised fields.
