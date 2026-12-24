@@ -27,7 +27,7 @@ pub fn usage_of(u: &Value) -> Usage {
     }
 }
 
-fn result_text(content: Option<&Value>) -> String {
+pub(crate) fn result_text(content: Option<&Value>) -> String {
     match content {
         Some(Value::String(s)) => s.clone(),
         Some(Value::Array(blocks)) => {
@@ -78,7 +78,7 @@ fn tool_results(msg: &Value, out: &mut dyn FnMut(Event)) {
 }
 
 /// A `system` / `api_retry` line: Claude Code waits to send a failed API request again.
-fn retry(msg: &Value) -> Event {
+pub(crate) fn retry(msg: &Value) -> Event {
     let n = |k: &str| msg.get(k).and_then(Value::as_u64);
     let status = n("error_status").map(|s| s.to_string());
     let error = msg.get("error").and_then(Value::as_str).map(str::to_string);

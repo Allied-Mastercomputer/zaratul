@@ -11,6 +11,7 @@
 //! Settings: `executable` (a path; else the harness's `claude` executable, else `claude` on its `PATH`).
 
 pub mod hand_in;
+pub mod lines;
 pub mod stream;
 
 use std::path::{Path, PathBuf};
