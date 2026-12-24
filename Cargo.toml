@@ -4,7 +4,7 @@ resolver = "2"
 members = ["crates/*"]
 
 [workspace.package]
-version = "0.9.0"
+version = "0.10.0"
 edition = "2021"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/Allied-Mastercomputer/zaratul"
@@ -15,6 +15,8 @@ rustix = { version = "1", features = ["process"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
+# am-routing: one change written into a configuration file, its comments and order kept
+toml_edit = { version = "0.25", features = ["serde"] }
 # ids of the messages written to a program that drops one it has seen
 uuid = { version = "1", features = ["v4"] }
 # am-driver-api: the HTTP model client (default rustls TLS) and the runtime it keeps inside

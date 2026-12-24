@@ -5,11 +5,13 @@
 //! session's turns.
 
 pub mod conformance;
+mod described;
 mod fake;
 mod model;
 mod runner;
 
 pub use conformance::{Behaviour, Failure, Fixture};
+pub use described::assert_settings_described;
 pub use fake::{FakeDriver, FakeFixture, FakeInstance, SeenRun, Step};
 pub use model::{
     assert_model_conforms, check_model, FakeModel, FakeModelFixture, ModelBehaviour, ModelFailure, ModelFixture,

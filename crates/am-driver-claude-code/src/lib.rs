@@ -3,7 +3,7 @@
 //! The policy renders as Claude Code flags: the tools in `--tools`, each grant as an `--allowedTools` rule (absolute
 //! paths take a leading `//`), each denial as a `--disallowedTools` rule, `dontAsk` permissions, no MCP servers, no
 //! slash commands, only project settings (a run starts in the folder the harness chose, so another project's
-//! instructions and hooks add nothing), the request's folders as `--add-dir`, the turn cap as `--max-turns`, a
+//! instructions and hooks add nothing), the route's effort as `--effort`, the request's folders as `--add-dir`, the turn cap as `--max-turns`, a
 //! resume token as `--resume`, and `--no-session-persistence` for a run that is neither resumed nor resumable. Its `--output-format stream-json` lines become events ([`stream::ClaudeStream`]).
 //!
 //! A run with a hand-in gets Claude Code hooks checking its files while it goes ([`hand_in`]), where `node` is found.
@@ -21,13 +21,28 @@ use am_backend_process::{
     child_env, find_executable, fresh_folder, run_streamed, version, Cmd, ProcessRunner, SystemRunner,
 };
 use am_backend_proto::{
-    Cancel, Capabilities, Conversational, Deny, Driver, DriverError, Env, Event, Grant, Health, Instance, InstanceId,
-    Report, Run, SelectionTransition, Settings, SettingsReader,
+    Cancel, Capabilities, Conversational, Deny, Driver, DriverError, DriverInfo, Env, Event, Grant, Health, Instance,
+    InstanceId, Report, Run, SelectionTransition, SettingGate, SettingInfo, SettingValue, Settings, SettingsReader,
 };
 use serde_json::Value;
 
 /// The driver kind configuration names.
 pub const KIND: &str = "claude-code";
+
+/// The driver and its settings.
+pub const INFO: DriverInfo = DriverInfo {
+    kind: KIND,
+    title: "Claude Code",
+    about: "Runs each step with the claude program on this machine, signed in as that program is.",
+    effort: true,
+    settings: &[SettingInfo {
+        key: "executable",
+        about: "The claude program to run; the one on the PATH when unset.",
+        value: SettingValue::Path,
+        required: false,
+        gate: Some(SettingGate::StartsProgram),
+    }],
+};
 
 /// The driver; starts programs through its runner.
 #[derive(Debug, Clone)]
@@ -56,8 +71,8 @@ impl ClaudeCode {
 }
 
 impl Driver for ClaudeCode {
-    fn kind(&self) -> &'static str {
-        KIND
+    fn info(&self) -> DriverInfo {
+        INFO
     }
 
     fn create(&self, id: InstanceId, settings: &Settings, env: &Env) -> Result<Arc<dyn Instance>, DriverError> {
@@ -98,13 +113,18 @@ impl ClaudeInstance {
             request.prompt.clone(),
             "--model".into(),
             run.model.to_string(),
+        ];
+        if let Some(effort) = run.effort {
+            cmd.extend(["--effort", effort.as_str()].map(String::from));
+        }
+        cmd.extend([
             "--output-format".into(),
             "stream-json".into(),
             "--verbose".into(),
             "--tools".into(),
             tools.join(","),
             "--allowedTools".into(),
-        ];
+        ]);
         cmd.extend(policy.grants.iter().map(rule));
         cmd.push("--disallowedTools".into());
         cmd.extend(policy.denies.iter().map(deny_rule));

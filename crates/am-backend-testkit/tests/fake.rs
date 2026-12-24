@@ -25,7 +25,7 @@ fn a_script_plays_and_the_run_is_recorded() {
     let instance = driver.create(id.clone(), &Settings::new(), &Env::new()).unwrap();
     let mut request = Request::new("go", Alias::new("cheap").unwrap(), "/".into(), "/tmp/x".into());
     request.label = "001.write.1".into();
-    let run = Run { request: &request, instance: &id, model: "deepseek-flash" };
+    let run = Run { request: &request, instance: &id, model: "deepseek-flash", effort: None };
     let mut events = Vec::new();
     let report = instance.run(&run, &Cancel::new(), &mut |e| events.push(e)).unwrap();
     assert!(report.exit.success());
@@ -50,7 +50,7 @@ fn a_failure_is_an_error() {
     let id = InstanceId::new("x").unwrap();
     let fake = FakeInstance::new(id.clone()).script(vec![Step::Fail("broken stream".into())]);
     let request = Request::new("go", Alias::new("a").unwrap(), "/".into(), "/tmp/x".into());
-    let run = Run { request: &request, instance: &id, model: "m" };
+    let run = Run { request: &request, instance: &id, model: "m", effort: None };
     let err = am_backend_proto::Instance::run(&fake, &run, &Cancel::new(), &mut |_| {}).unwrap_err();
     assert_eq!(err.to_string(), "broken stream");
 }

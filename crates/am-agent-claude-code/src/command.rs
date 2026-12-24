@@ -82,12 +82,7 @@ pub(crate) fn prepare(
         .arg(settings.max_steps.to_string())
         .current_dir(folder);
     if let Some(effort) = settings.effort {
-        let word = match effort {
-            Effort::Low => "low",
-            Effort::Medium => "medium",
-            Effort::High => "high",
-        };
-        cmd = cmd.args(["--effort", word]);
+        cmd = cmd.args(["--effort", effort.as_str()]);
     }
     if let Some(id) = resume {
         cmd = cmd.args(["--resume", id]);

@@ -6,8 +6,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use am_backend_proto::{
-    Cancel, Capabilities, Conversational, Driver, DriverError, Env, Event, Exit, Health, Instance, InstanceId,
-    ModelInfo, Policy, Report, ResumeToken, Run, SelectionTransition, Settings, UsageTally,
+    Cancel, Capabilities, Conversational, Driver, DriverError, DriverInfo, Effort, Env, Event, Exit, Health, Instance,
+    InstanceId, ModelInfo, Policy, Report, ResumeToken, Run, SelectionTransition, Settings, UsageTally,
 };
 
 use crate::conformance::{Behaviour, Fixture};
@@ -41,6 +41,8 @@ pub struct SeenRun {
     pub alias: String,
     /// The model it was routed to.
     pub model: String,
+    /// The effort it was routed with.
+    pub effort: Option<Effort>,
     /// The resume token it was given.
     pub resume: Option<String>,
     /// The request's policy.
@@ -160,6 +162,7 @@ impl Instance for FakeInstance {
             prompt: request.prompt.clone(),
             alias: request.alias.to_string(),
             model: run.model.to_string(),
+            effort: run.effort,
             resume: request.resume.as_ref().map(|t| t.0.clone()),
             policy: request.policy.clone(),
         });
@@ -238,8 +241,8 @@ impl FakeDriver {
 }
 
 impl Driver for FakeDriver {
-    fn kind(&self) -> &'static str {
-        "fake"
+    fn info(&self) -> DriverInfo {
+        DriverInfo { kind: "fake", title: "Fake", about: "Plays a script.", effort: true, settings: &[] }
     }
 
     fn create(&self, id: InstanceId, settings: &Settings, _env: &Env) -> Result<Arc<dyn Instance>, DriverError> {

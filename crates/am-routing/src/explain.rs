@@ -3,7 +3,7 @@
 
 use std::fmt;
 
-use am_backend_proto::{Alias, InstanceId};
+use am_backend_proto::{Alias, Effort, InstanceId};
 use serde::Serialize;
 
 /// The explain view of one run's routing.
@@ -38,6 +38,8 @@ pub struct Row {
     pub runs_on: String,
     /// The model, or the calling session's.
     pub model: String,
+    /// The thinking effort (`None`: the model's default).
+    pub effort: Option<Effort>,
     /// Where the route came from.
     pub route_from: String,
     /// Where the model came from.
@@ -50,12 +52,16 @@ impl fmt::Display for Explain {
         writeln!(f, "profile: {}   because: {}   (MCP caller: {caller})", self.profile, self.rule)?;
         writeln!(f, "layers: {}", self.layers.join(" -> "))?;
         let label = |r: &Row| if r.fallback == 0 { r.alias.to_string() } else { format!("  fallback {}", r.fallback) };
+        let model = |r: &Row| match r.effort {
+            Some(e) => format!("{}, {} effort", r.model, e.as_str()),
+            None => r.model.clone(),
+        };
         let width =
             |get: &dyn Fn(&Row) -> usize, head: &str| self.rows.iter().map(get).max().unwrap_or(0).max(head.len());
         let alias_w = width(&|r| label(r).len(), "alias");
         let runner_w = width(&|r| r.runner.as_str().len(), "runner");
         let runs_w = width(&|r| r.runs_on.len(), "runs on");
-        let model_w = width(&|r| r.model.len(), "model");
+        let model_w = width(&|r| model(r).len(), "model");
         writeln!(
             f,
             "  {:alias_w$}  {:runner_w$}  {:runs_w$}  {:model_w$}  why",
@@ -73,7 +79,7 @@ impl fmt::Display for Explain {
                 label(r),
                 r.runner.as_str(),
                 r.runs_on,
-                r.model
+                model(r)
             )?;
         }
         for p in &self.problems {

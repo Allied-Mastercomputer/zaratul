@@ -81,6 +81,7 @@ mod tests {
             kind: "k",
             continuation: key.map(str::to_string),
             model: model.into(),
+            effort: None,
             cwd: "/".into(),
             policy: Policy::default(),
         }

@@ -20,8 +20,9 @@ use std::time::{Duration, Instant};
 
 use am_backend_process::{child_env, find_executable, fresh_folder, Cmd, DuplexRunner, Received, SystemRunner};
 use am_backend_proto::{
-    Cancel, Capabilities, Conversational, Driver, DriverError, Env, Event, Exit, Health, Instance, InstanceId, Report,
-    ResumeToken, Run, SelectionTransition, Settings, SettingsReader, UsageTally,
+    Cancel, Capabilities, Conversational, Driver, DriverError, DriverInfo, Env, Event, Exit, Health, Instance,
+    InstanceId, Report, ResumeToken, Run, SelectionTransition, SettingGate, SettingInfo, SettingValue, Settings,
+    SettingsReader, UsageTally,
 };
 use serde_json::Value;
 
@@ -30,6 +31,31 @@ use crate::protocol::{AcpRun, Outcome};
 
 /// The driver kind configuration names.
 pub const KIND: &str = "acp";
+
+/// The driver and its settings.
+pub const INFO: DriverInfo = DriverInfo {
+    kind: KIND,
+    title: "Agent Client Protocol",
+    about: "Runs each step with an agent program on this machine that speaks the Agent Client Protocol.",
+    effort: false,
+    settings: &[
+        SettingInfo {
+            key: "command",
+            about: "The agent program and its arguments.",
+            value: SettingValue::List,
+            required: true,
+            gate: Some(SettingGate::StartsProgram),
+        },
+        SettingInfo {
+            key: "trust_permission_requests",
+            about: "The agent asks before every tool use, so its requests are enough to hold a step to its rules; no \
+                    when unset.",
+            value: SettingValue::Flag,
+            required: false,
+            gate: Some(SettingGate::LoosensRules),
+        },
+    ],
+};
 
 /// How often the run checks its cancel flag and deadline while the agent is quiet.
 const TICK: Duration = Duration::from_millis(50);
@@ -64,8 +90,8 @@ impl Acp {
 }
 
 impl Driver for Acp {
-    fn kind(&self) -> &'static str {
-        KIND
+    fn info(&self) -> DriverInfo {
+        INFO
     }
 
     fn create(&self, id: InstanceId, settings: &Settings, env: &Env) -> Result<Arc<dyn Instance>, DriverError> {

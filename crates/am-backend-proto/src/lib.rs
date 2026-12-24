@@ -11,6 +11,7 @@ mod env;
 mod event;
 mod hand_in;
 mod health;
+mod info;
 mod model;
 mod names;
 mod policy;
@@ -26,6 +27,7 @@ pub use env::Env;
 pub use event::{Event, Usage, UsageTally};
 pub use hand_in::{HandIn, HandInLedger, HandInText, Verdict, HAND_IN_JS};
 pub use health::{Auth, Health};
+pub use info::{DriverInfo, SettingGate, SettingInfo, SettingValue};
 pub use model::{
     CallEnd, CallError, Effort, Message, ModelCall, ModelRequest, Reply, Section, Stop, ToolCall, ToolSpec,
 };

@@ -12,7 +12,7 @@ use am_backend_process::{FakeDuplexRunner, Reply, Responder};
 use am_backend_proto::{
     Alias, Cancel, Driver, Env, Event, Grant, Instance, InstanceId, Policy, Request, ResumeToken, Run, Settings, Tool,
 };
-use am_backend_testkit::{conformance, Behaviour, Fixture};
+use am_backend_testkit::{assert_settings_described, conformance, Behaviour, Fixture};
 use am_driver_acp::Acp;
 use serde_json::{json, Value};
 
@@ -104,14 +104,20 @@ fn written_methods(runner: &FakeDuplexRunner) -> Vec<String> {
 }
 
 #[test]
+fn every_setting_is_described() {
+    assert_settings_described(&Acp::new());
+}
+
+#[test]
 fn a_run_opens_sets_the_model_prompts_and_answers_permission() {
     let runner = Arc::new(FakeDuplexRunner::new(|_| Ok(agent())));
     let i = instance(runner.clone());
     let req = request(writer());
     let id = InstanceId::new("gemini").unwrap();
     let mut events = Vec::new();
-    let report =
-        i.run(&Run { request: &req, instance: &id, model: "m2" }, &Cancel::new(), &mut |e| events.push(e)).unwrap();
+    let report = i
+        .run(&Run { request: &req, instance: &id, model: "m2", effort: None }, &Cancel::new(), &mut |e| events.push(e))
+        .unwrap();
     assert!(report.succeeded(), "{report:?}");
     assert_eq!(report.resume, Some(ResumeToken("sess-1".into())));
     assert_eq!(
@@ -133,7 +139,10 @@ fn a_write_the_policy_does_not_grant_is_refused() {
     let req = request(Policy { tools: vec![Tool::Read], ..Policy::default() });
     let id = InstanceId::new("gemini").unwrap();
     let mut events = Vec::new();
-    i.run(&Run { request: &req, instance: &id, model: "default" }, &Cancel::new(), &mut |e| events.push(e)).unwrap();
+    i.run(&Run { request: &req, instance: &id, model: "default", effort: None }, &Cancel::new(), &mut |e| {
+        events.push(e);
+    })
+    .unwrap();
     let permission: Value = serde_json::from_str(&runner.written()[3]).unwrap();
     assert_eq!(permission["result"]["outcome"], json!({"outcome": "selected", "optionId": "no"}));
     assert!(events
@@ -149,7 +158,10 @@ fn a_resumed_run_loads_and_drops_the_replay() {
     req.resume = Some(ResumeToken("sess-1".into()));
     let id = InstanceId::new("gemini").unwrap();
     let mut events = Vec::new();
-    i.run(&Run { request: &req, instance: &id, model: "default" }, &Cancel::new(), &mut |e| events.push(e)).unwrap();
+    i.run(&Run { request: &req, instance: &id, model: "default", effort: None }, &Cancel::new(), &mut |e| {
+        events.push(e);
+    })
+    .unwrap();
     assert_eq!(written_methods(&runner)[1], "session/load");
     assert!(!events.iter().any(|e| matches!(e, Event::Text { text } if text == "old history")));
 }
@@ -160,7 +172,8 @@ fn a_model_the_agent_does_not_offer_fails_the_run() {
     let i = instance(runner);
     let req = request(writer());
     let id = InstanceId::new("gemini").unwrap();
-    let report = i.run(&Run { request: &req, instance: &id, model: "m9" }, &Cancel::new(), &mut |_| {}).unwrap();
+    let report =
+        i.run(&Run { request: &req, instance: &id, model: "m9", effort: None }, &Cancel::new(), &mut |_| {}).unwrap();
     assert_eq!(report.error.as_deref(), Some("the agent does not offer model m9 (offered: m1, m2)"));
 }
 

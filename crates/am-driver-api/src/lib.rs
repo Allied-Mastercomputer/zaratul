@@ -17,4 +17,4 @@ mod settings;
 
 pub use client::ApiClient;
 pub use retry::RetryPolicy;
-pub use settings::{ApiSettings, Protocol};
+pub use settings::{ApiSettings, Protocol, INFO, KIND};

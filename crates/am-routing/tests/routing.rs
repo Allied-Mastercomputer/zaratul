@@ -4,18 +4,18 @@
 
 use std::sync::Arc;
 
-use am_backend_proto::{Alias, Driver, DriverError, Env, Instance, InstanceId, Request, Settings};
+use am_backend_proto::{Alias, Driver, DriverError, DriverInfo, Effort, Env, Instance, InstanceId, Request, Settings};
 use am_backend_router::{Config, Registry, Router};
 use am_backend_testkit::FakeDriver;
 use am_routing::{from_router_config, resolve, Choice, Layers, Place, Problem, Refused, Resolved, Section, Step};
 use serde_json::{json, Value};
 
-/// A fake driver registered under another kind.
+/// A fake driver registered under another kind; only `claude-code` takes an effort.
 struct Kind(&'static str);
 
 impl Driver for Kind {
-    fn kind(&self) -> &'static str {
-        self.0
+    fn info(&self) -> DriverInfo {
+        DriverInfo { kind: self.0, effort: self.0 == "claude-code", ..FakeDriver::new().info() }
     }
 
     fn create(&self, id: InstanceId, settings: &Settings, env: &Env) -> Result<Arc<dyn Instance>, DriverError> {
@@ -327,6 +327,36 @@ fn every_problem_is_collected_before_refusing() {
     let unrouted = [Step::new("draft", alias("draft"))];
     let e = refused(&Layers::new().with("defaults", defaults()), &Choice::default(), &unrouted, &CLI);
     assert!(e.to_string().contains("alias draft: not routed in profile default (needed by draft)"), "{e}");
+}
+
+#[test]
+fn an_effort_reaches_the_runs_that_take_one() {
+    let layers = Layers::new().with("defaults", defaults()).with(
+        "user",
+        section(json!({
+            "runners": {
+                "flash": { "kind": "dsh", "models": { "cheap": "provider-a/flash" } },
+                "provider-x": { "kind": "api", "key_env": "X_KEY", "models": { "agent": "x-chat" } }
+            },
+            "profiles": { "default": {
+                "strong": { "runner": "claude", "effort": "high" },
+                "cheap": { "runner": "flash", "effort": "low", "fallback": [{ "runner": "claude", "effort": "medium" }] },
+                "agent": { "runner": "provider-x", "effort": "medium" }
+            } }
+        })),
+    );
+    let env = Env::new().var("X_KEY", "k");
+    let r = ok(&layers, &Choice::default(), &writing(), &CLI, &env);
+    let efforts = |a: &str| r.route(&alias(a)).unwrap().targets.iter().map(|t| t.effort).collect::<Vec<_>>();
+    assert_eq!(efforts("strong"), [Some(Effort::High)]);
+    assert_eq!(efforts("main"), [None]);
+    assert_eq!(efforts("cheap"), [None, Some(Effort::Medium)]);
+    assert_eq!(efforts("agent"), [Some(Effort::Medium)]);
+    assert_eq!(r.explain().warnings, ["alias cheap: effort low is not used on runner flash: a dsh runner takes none"]);
+    assert!(r.explain().to_string().contains("opus, high effort"), "{}", r.explain());
+    let router = Router::new(&registry(&CLI), r.router_config(), &env).unwrap();
+    let request = Request::new("go", alias("strong"), "/".into(), "/tmp/am-routing-test".into());
+    assert_eq!(router.plan(request).unwrap().effort, Some(Effort::High));
 }
 
 #[test]

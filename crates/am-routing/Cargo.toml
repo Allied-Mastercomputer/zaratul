@@ -13,6 +13,7 @@ am-backend-router = { path = "../am-backend-router" }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+toml_edit.workspace = true
 
 [dev-dependencies]
 am-backend-testkit = { path = "../am-backend-testkit" }

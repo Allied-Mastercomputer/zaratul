@@ -166,6 +166,7 @@ impl Sessions {
             kind: to.kind,
             continuation: to.continuation,
             model: to.model,
+            effort: plan.effort,
             cwd,
             policy,
         };
@@ -233,7 +234,7 @@ impl Sessions {
         if continues {
             request.resume.clone_from(&resume);
         }
-        let target = Target { backend: binding.instance.clone(), model: binding.model.clone() };
+        let target = Target { backend: binding.instance.clone(), model: binding.model.clone(), effort: binding.effort };
         let outcome = self
             .router
             .plan_on(request, &target)
@@ -288,6 +289,7 @@ impl Sessions {
                     kind: to.kind,
                     continuation: to.continuation,
                     model: to.model,
+                    effort: plan.effort,
                     cwd,
                     policy,
                 };
@@ -298,6 +300,7 @@ impl Sessions {
             }
             Transition::Reject(why) => return Err(SessionError::Rejected(why.clone())),
         }
+        s.binding.effort = plan.effort;
         Ok(transition)
     }
 

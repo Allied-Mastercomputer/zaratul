@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use am_backend_proto::{Alias, InstanceId, Settings};
+use am_backend_proto::{Alias, Effort, InstanceId, Settings};
 use serde::{Deserialize, Serialize};
 
 /// The section of one layer.
@@ -71,7 +71,7 @@ impl Dispatch {
 
 /// Where one alias goes in a profile: a runner id, or a table.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(untagged, expecting = "a runner id, or a table { runner, model, fallback }")]
+#[serde(untagged, expecting = "a runner id, or a table { runner, model, effort, fallback }")]
 pub enum RouteRow {
     /// The runner, with the model it uses for the alias.
     Runner(InstanceId),
@@ -88,6 +88,9 @@ pub struct RouteTable {
     /// The model there; the runner's model for the alias when absent.
     #[serde(default)]
     pub model: Option<String>,
+    /// The thinking effort there; the model's default when absent.
+    #[serde(default)]
+    pub effort: Option<Effort>,
     /// Tried in order when an earlier target is down or cannot enforce the request's policy.
     #[serde(default)]
     pub fallback: Vec<TargetRow>,
@@ -95,7 +98,7 @@ pub struct RouteTable {
 
 /// A fallback: a runner id, or a table.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(untagged, expecting = "a runner id, or a table { runner, model }")]
+#[serde(untagged, expecting = "a runner id, or a table { runner, model, effort }")]
 pub enum TargetRow {
     /// The runner, with the model it uses for the alias.
     Runner(InstanceId),
@@ -112,20 +115,33 @@ pub struct TargetTable {
     /// The model there; the runner's model for the alias when absent.
     #[serde(default)]
     pub model: Option<String>,
+    /// The thinking effort there; the model's default when absent.
+    #[serde(default)]
+    pub effort: Option<Effort>,
+}
+
+impl TargetTable {
+    /// The runner with its own model and the model's default effort.
+    #[must_use]
+    pub fn on(runner: InstanceId) -> TargetTable {
+        TargetTable { runner, model: None, effort: None }
+    }
 }
 
 impl RouteRow {
-    /// Every target in the order tried: the runner and the model the route names, if any.
+    /// Every target in the order tried, each as the route names it.
     #[must_use]
-    pub fn targets(&self) -> Vec<(InstanceId, Option<String>)> {
+    pub fn targets(&self) -> Vec<TargetTable> {
         match self {
-            RouteRow::Runner(id) => vec![(id.clone(), None)],
-            RouteRow::Table(t) => std::iter::once((t.runner.clone(), t.model.clone()))
-                .chain(t.fallback.iter().map(|f| match f {
-                    TargetRow::Runner(id) => (id.clone(), None),
-                    TargetRow::Table(t) => (t.runner.clone(), t.model.clone()),
-                }))
-                .collect(),
+            RouteRow::Runner(id) => vec![TargetTable::on(id.clone())],
+            RouteRow::Table(t) => {
+                std::iter::once(TargetTable { runner: t.runner.clone(), model: t.model.clone(), effort: t.effort })
+                    .chain(t.fallback.iter().map(|f| match f {
+                        TargetRow::Runner(id) => TargetTable::on(id.clone()),
+                        TargetRow::Table(t) => t.clone(),
+                    }))
+                    .collect()
+            }
         }
     }
 }

@@ -6,10 +6,10 @@ use std::sync::Arc;
 
 use am_backend_process::{FakeProgram, FakeRunner, StreamParser as _};
 use am_backend_proto::{
-    Alias, Cancel, Deny, Driver, Env, Event, Exit, Grant, Instance, InstanceId, Policy, Request, ResumeToken, Run,
-    Settings, Tool, Usage, UsageTally,
+    Alias, Cancel, Deny, Driver, Effort, Env, Event, Exit, Grant, Instance, InstanceId, Policy, Request, ResumeToken,
+    Run, Settings, Tool, Usage, UsageTally,
 };
-use am_backend_testkit::{conformance, Behaviour, Fixture};
+use am_backend_testkit::{assert_settings_described, conformance, Behaviour, Fixture};
 use am_driver_claude_code::stream::ClaudeStream;
 use am_driver_claude_code::{ClaudeCode, ClaudeInstance};
 use serde_json::json;
@@ -38,10 +38,24 @@ fn request() -> Request {
 }
 
 #[test]
+fn every_setting_is_described() {
+    assert_settings_described(&ClaudeCode::new());
+}
+
+#[test]
+fn the_effort_of_the_route_is_passed() {
+    let req = request();
+    let id = InstanceId::new("claude").unwrap();
+    let run = Run { request: &req, instance: &id, model: "sonnet", effort: Some(Effort::High) };
+    let argv = ClaudeInstance::command(Path::new("/bin/claude"), &run, None);
+    assert_eq!(argv[3..7], ["--model", "sonnet", "--effort", "high"]);
+}
+
+#[test]
 fn the_policy_renders_as_flags() {
     let req = request();
     let id = InstanceId::new("claude").unwrap();
-    let run = Run { request: &req, instance: &id, model: "sonnet" };
+    let run = Run { request: &req, instance: &id, model: "sonnet", effort: None };
     let argv = ClaudeInstance::command(Path::new("/bin/claude"), &run, None);
     assert_eq!(
         argv,
@@ -78,14 +92,14 @@ fn the_policy_renders_as_flags() {
     );
     let mut kept = req.clone();
     kept.resumable = true;
-    let run = Run { request: &kept, instance: &id, model: "sonnet" };
+    let run = Run { request: &kept, instance: &id, model: "sonnet", effort: None };
     assert!(
         !ClaudeInstance::command(Path::new("claude"), &run, None).contains(&"--no-session-persistence".to_string()),
         "a session turn keeps its session file for the next turn"
     );
     let mut resumed = req.clone();
     resumed.resume = Some(ResumeToken("s-1".into()));
-    let run = Run { request: &resumed, instance: &id, model: "sonnet" };
+    let run = Run { request: &resumed, instance: &id, model: "sonnet", effort: None };
     assert_eq!(
         ClaudeInstance::command(Path::new("claude"), &run, Some(Path::new("/s/settings.json"))).last().unwrap(),
         "s-1"
@@ -161,8 +175,9 @@ fn a_run_starts_claude_in_the_request_folder_with_a_clean_environment() {
     let (runner, instance) = fake_driver(FakeProgram::ok(STREAM.iter().copied()));
     let req = request();
     let id = InstanceId::new("claude").unwrap();
-    let report =
-        instance.run(&Run { request: &req, instance: &id, model: "sonnet" }, &Cancel::new(), &mut |_| {}).unwrap();
+    let report = instance
+        .run(&Run { request: &req, instance: &id, model: "sonnet", effort: None }, &Cancel::new(), &mut |_| {})
+        .unwrap();
     assert!(report.exit.success());
     let call = &runner.calls()[0];
     assert_eq!(call.program, "/opt/claude");

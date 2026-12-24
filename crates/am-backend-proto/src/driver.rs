@@ -7,7 +7,7 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use crate::{Cancel, Capabilities, Conversational, Env, Event, Health, InstanceId, Report, Run};
+use crate::{Cancel, Capabilities, Conversational, DriverInfo, Env, Event, Health, InstanceId, Report, Run};
 
 /// An instance's own settings: its configuration section without the router's keys (`driver`, `max_concurrent`).
 pub type Settings = Map<String, Value>;
@@ -61,8 +61,13 @@ pub enum DriverError {
 
 /// One kind of program or provider.
 pub trait Driver: Send + Sync {
+    /// What it is and the settings its instances take.
+    fn info(&self) -> DriverInfo;
+
     /// The kind configuration names (`driver = "dsh"`).
-    fn kind(&self) -> &'static str;
+    fn kind(&self) -> &'static str {
+        self.info().kind
+    }
 
     /// An instance of this kind with its `settings`.
     ///

@@ -21,7 +21,7 @@ const CLAUDE_CODE: &str = "claude-code";
 /// The built-in model table of the `claude-code` kind and of a `claude-code` host, under any configured `models`.
 const CLAUDE_CODE_MODELS: [(&str, &str); 3] = [("strong", "opus"), ("main", "sonnet"), ("cheap", "haiku")];
 /// Keys a runner may not hold: a key is read from the variable `key_env` names, never written in a file.
-const SECRET_KEYS: [&str; 6] = ["key", "api_key", "apikey", "token", "secret", "password"];
+pub(crate) const SECRET_KEYS: [&str; 6] = ["key", "api_key", "apikey", "token", "secret", "password"];
 
 /// A value and the layer that set it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -209,6 +209,24 @@ impl Layers {
     #[must_use]
     pub fn runner(&self, id: &InstanceId) -> Option<&Runner> {
         self.runners.get(id)
+    }
+
+    /// Every runner, merged.
+    #[must_use]
+    pub fn runners(&self) -> &BTreeMap<InstanceId, Runner> {
+        &self.runners
+    }
+
+    /// The routes of a profile, each with the layer that set it; `None` when no layer has the profile.
+    #[must_use]
+    pub fn routes(&self, profile: &str) -> Option<&BTreeMap<Alias, Sourced<RouteRow>>> {
+        self.profiles.get(profile)
+    }
+
+    /// The profile of each calling harness, with the layer that set it.
+    #[must_use]
+    pub fn hosts(&self) -> &BTreeMap<String, Sourced<String>> {
+        &self.hosts
     }
 
     /// The profile names.

@@ -1,6 +1,50 @@
 //! An API instance's settings.
 
-use am_backend_proto::{DriverError, InstanceId, Settings, SettingsReader};
+use am_backend_proto::{
+    DriverError, DriverInfo, InstanceId, SettingGate, SettingInfo, SettingValue, Settings, SettingsReader,
+};
+
+/// The kind configuration names.
+pub const KIND: &str = "api";
+
+/// The client and its settings. It answers model calls, so it serves a chat; it runs no step of its own.
+pub const INFO: DriverInfo = DriverInfo {
+    kind: KIND,
+    title: "API key",
+    about:
+        "Calls a provider over HTTP with a key read from an environment variable. It serves the chat, not the steps.",
+    effort: true,
+    settings: &[
+        SettingInfo {
+            key: "protocol",
+            about: "What the endpoint speaks; openai when unset, which most gateways and local servers speak too.",
+            value: SettingValue::OneOf { words: &["openai", "anthropic"] },
+            required: false,
+            gate: None,
+        },
+        SettingInfo {
+            key: "base_url",
+            about: "The endpoint; the protocol's own when unset. The key is sent there.",
+            value: SettingValue::Text,
+            required: false,
+            gate: Some(SettingGate::SendsKey),
+        },
+        SettingInfo {
+            key: "key_env",
+            about: "The environment variable that holds the key; the key itself is never written in a file.",
+            value: SettingValue::Variable,
+            required: true,
+            gate: None,
+        },
+        SettingInfo {
+            key: "cache_control",
+            about: "Ask the provider to cache the start of the prompt; no when unset, since some providers refuse it.",
+            value: SettingValue::Flag,
+            required: false,
+            gate: None,
+        },
+    ],
+};
 
 /// The wire protocol of an endpoint.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -61,6 +105,19 @@ mod tests {
     fn read(v: Value) -> Result<ApiSettings, DriverError> {
         let Value::Object(s) = v else { unreachable!() };
         ApiSettings::read(&InstanceId::new("free").unwrap(), &s)
+    }
+
+    #[test]
+    fn every_described_setting_is_read() {
+        let all =
+            json!({"protocol": "openai", "base_url": "https://example.test/v1", "key_env": "K", "cache_control": true});
+        let described: Vec<&str> = INFO.settings.iter().map(|s| s.key).collect();
+        assert_eq!(described.len(), all.as_object().unwrap().len());
+        assert!(described.iter().all(|k| all.get(k).is_some()), "{described:?}");
+        read(all).unwrap();
+        // `models` is the alias table of a runner, which the routing section reads itself
+        let err = read(json!({"key_env": "K", "no-such": 1})).unwrap_err().to_string();
+        assert!(err.contains("(known: protocol, base_url, key_env, models, cache_control)"), "{err}");
     }
 
     #[test]

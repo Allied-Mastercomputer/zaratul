@@ -6,7 +6,7 @@ use std::sync::mpsc;
 use std::thread;
 
 use am_backend_proto::{
-    Alias, Cancel, Capabilities, Env, Event, Exit, Health, Instance, InstanceId, Report, Request, Run,
+    Alias, Cancel, Capabilities, Effort, Env, Event, Exit, Health, Instance, InstanceId, Report, Request, Run,
 };
 
 use crate::config::{Config, Route, Target};
@@ -27,6 +27,8 @@ pub struct Plan {
     pub instance: InstanceId,
     /// The instance's model for the request's alias.
     pub model: String,
+    /// The route's thinking effort.
+    pub effort: Option<Effort>,
     /// Targets passed over before this one, and why.
     pub passed_over: Vec<(InstanceId, Refusal)>,
 }
@@ -76,7 +78,7 @@ fn execute(
     cancel: &Cancel,
     on_event: &mut dyn FnMut(Event),
 ) -> Result<Report, RunError> {
-    let run = Run { request: &plan.request, instance: &plan.instance, model: &plan.model };
+    let run = Run { request: &plan.request, instance: &plan.instance, model: &plan.model, effort: plan.effort };
     instance.run(&run, cancel, on_event).map_err(|source| RunError::Driver { instance: plan.instance.clone(), source })
 }
 
@@ -162,19 +164,19 @@ impl Router {
         self.slots.values().for_each(Slot::refresh);
     }
 
-    /// The (instance, model) targets of `alias`, in the order they are tried.
-    fn targets(&self, alias: &Alias) -> Result<Vec<(InstanceId, String)>, RouteError> {
+    /// The targets of `alias`, in the order they are tried.
+    fn targets(&self, alias: &Alias) -> Result<Vec<Target>, RouteError> {
         if let Some(pin) = &self.pin {
             let model = self.pinned.get(pin).and_then(|m| m.get(alias)).cloned();
             return model
-                .map(|m| vec![(pin.clone(), m)])
+                .map(|model| vec![Target { backend: pin.clone(), model, effort: None }])
                 .ok_or_else(|| RouteError::UnpinnedAlias { instance: pin.clone(), alias: alias.clone() });
         }
         let Some(route) = self.routes.get(alias) else {
             let known = self.routes.keys().map(Alias::as_str).collect::<Vec<_>>().join(", ");
             return Err(RouteError::UnknownAlias { alias: alias.clone(), known });
         };
-        Ok(route.targets().map(|t| (t.backend.clone(), t.model.clone())).collect())
+        Ok(route.targets().cloned().collect())
     }
 
     /// Choose the instance and model for `request`: the first target of its alias no filter refuses.
@@ -184,11 +186,11 @@ impl Router {
     pub fn plan(&self, request: Request) -> Result<Plan, RouteError> {
         let alias = request.alias.clone();
         let mut refusals = Vec::new();
-        for (id, model) in self.targets(&alias)? {
+        for Target { backend: id, model, effort } in self.targets(&alias)? {
             let Some(slot) = self.slots.get(&id) else { continue };
             match first_refusal(&self.filters, slot, &request) {
                 Some(refusal) => refusals.push((id, refusal)),
-                None => return Ok(Plan { request, instance: id, model, passed_over: refusals }),
+                None => return Ok(Plan { request, instance: id, model, effort, passed_over: refusals }),
             }
         }
         Err(RouteError::Refused { alias, refusals })
@@ -212,6 +214,7 @@ impl Router {
                 request,
                 instance: target.backend.clone(),
                 model: target.model.clone(),
+                effort: target.effort,
                 passed_over: Vec::new(),
             }),
         }

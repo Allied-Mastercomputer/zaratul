@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use am_backend_proto::{Alias, InstanceId};
+use am_backend_proto::{Alias, Effort, InstanceId};
 use am_backend_router::{BackendConfig, Config, Route, Target};
 use serde::Serialize;
 
@@ -38,6 +38,8 @@ pub struct Resolution {
     pub model: Option<String>,
     /// Where the model came from.
     pub model_from: String,
+    /// The thinking effort the route asks for (`None`: the model's default, or a runner that takes none).
+    pub effort: Option<Effort>,
 }
 
 /// An alias's route: the targets in the order tried.
@@ -129,7 +131,9 @@ impl Resolved {
             .iter()
             .filter_map(|(alias, route)| {
                 let mut targets = route.targets.iter().map(|t| match (t.place, &t.model) {
-                    (Place::Driver, Some(model)) => Some(Target { backend: t.runner.clone(), model: model.clone() }),
+                    (Place::Driver, Some(model)) => {
+                        Some(Target { backend: t.runner.clone(), model: model.clone(), effort: t.effort })
+                    }
                     _ => None,
                 });
                 let primary = targets.next()??;

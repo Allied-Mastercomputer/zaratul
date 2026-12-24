@@ -69,7 +69,7 @@ fn run_with(
     let (tx, rx) = mpsc::channel();
     thread::spawn(move || {
         let id = instance.id().clone();
-        let run = Run { request: &request, instance: &id, model: &model };
+        let run = Run { request: &request, instance: &id, model: &model, effort: None };
         let mut events = Vec::new();
         let result = instance.run(&run, &cancel, &mut |e| events.push(e)).map(|report| (events, report));
         let _ = tx.send(result.map_err(|e| NoOutcome(e.to_string())));

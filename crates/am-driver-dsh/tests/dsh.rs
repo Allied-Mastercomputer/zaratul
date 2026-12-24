@@ -9,7 +9,7 @@ use am_backend_proto::{
     Alias, Cancel, Deny, Driver, Env, Event, Exit, Grant, HandIn, Instance, InstanceId, Policy, Request, Run, Settings,
     Tool, Usage, UsageTally,
 };
-use am_backend_testkit::{conformance, Behaviour, Fixture};
+use am_backend_testkit::{assert_settings_described, conformance, Behaviour, Fixture};
 use am_driver_dsh::stream::DshStream;
 use am_driver_dsh::{render, Boot, Dsh};
 use serde_json::{json, Value};
@@ -47,6 +47,11 @@ fn settings(v: Value) -> Settings {
         Value::Object(m) => m,
         other => panic!("{other}"),
     }
+}
+
+#[test]
+fn every_setting_is_described() {
+    assert_settings_described(&Dsh::new());
 }
 
 #[test]
@@ -185,7 +190,7 @@ fn a_run_boots_the_configured_profile_and_patches() {
     let dir = scratch("run");
     let req = request(&dir);
     let id = InstanceId::new("dsh").unwrap();
-    let run = Run { request: &req, instance: &id, model: "deepseek-official/deepseek-flash" };
+    let run = Run { request: &req, instance: &id, model: "deepseek-official/deepseek-flash", effort: None };
     let report = i.run(&run, &Cancel::new(), &mut |_| {}).unwrap();
     assert!(report.succeeded());
     let argv = runner.calls()[0].argv();
@@ -193,7 +198,7 @@ fn a_run_boots_the_configured_profile_and_patches() {
     assert_eq!(runner.calls()[0].env.len(), 1);
     assert!(std::fs::read_to_string(dir.join("overlay.yml")).unwrap().contains("\"mcp-x\""));
     assert_eq!(i.health().version.as_deref(), Some("0.2.2"));
-    let plain = Run { request: &req, instance: &id, model: "plain" };
+    let plain = Run { request: &req, instance: &id, model: "plain", effort: None };
     assert!(i.run(&plain, &Cancel::new(), &mut |_| {}).is_err());
     let _ = std::fs::remove_dir_all(&dir);
 }

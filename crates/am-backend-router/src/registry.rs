@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::Arc;
 
-use am_backend_proto::Driver;
+use am_backend_proto::{Driver, DriverInfo};
 
 /// Drivers by kind; a driver registered again under the same kind replaces the earlier one.
 #[derive(Clone, Default)]
@@ -36,6 +36,12 @@ impl Registry {
     #[must_use]
     pub fn get(&self, kind: &str) -> Option<&Arc<dyn Driver>> {
         self.drivers.get(kind)
+    }
+
+    /// What each driver is, in the order of the kinds.
+    #[must_use]
+    pub fn infos(&self) -> Vec<DriverInfo> {
+        self.drivers.values().map(|d| d.info()).collect()
     }
 
     /// The kinds, in order.

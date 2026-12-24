@@ -43,11 +43,18 @@ pub fn from_router_config(old: &Config) -> (Section, Vec<String>) {
             let fallback = route
                 .fallback
                 .iter()
-                .map(|t| TargetRow::Table(TargetTable { runner: t.backend.clone(), model: Some(t.model.clone()) }))
+                .map(|t| {
+                    TargetRow::Table(TargetTable {
+                        runner: t.backend.clone(),
+                        model: Some(t.model.clone()),
+                        effort: t.effort,
+                    })
+                })
                 .collect();
             let table = RouteTable {
                 runner: route.primary.backend.clone(),
                 model: Some(route.primary.model.clone()),
+                effort: route.primary.effort,
                 fallback,
             };
             default.insert(alias.clone(), RouteRow::Table(table));

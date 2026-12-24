@@ -81,7 +81,7 @@ dispatch = "subagent"          # or "inline": the session writes the step itself
 strong = "claude"
 main = "dsh-deepseek"
 cheap = { runner = "dsh-deepseek", fallback = ["claude"] }
-agent = "provider-x"           # the in-app chat
+agent = { runner = "provider-x", effort = "high" }   # the in-app chat, thinking hard
 
 [profiles.plugin]
 strong = "session"
@@ -95,12 +95,18 @@ hosts = { claude-code = "plugin" }
 
 - A **runner** is where a step runs; `offers` lists every model it can run (the values of `models` when absent) and
   `models` is each alias's model there. A route may only name a model its runner offers.
-- A **profile** routes each alias to a runner, with an optional model and fallbacks. One profile runs:
+- Each driver describes its settings (`Driver::info`): what each one does, what it takes and whether an instance needs
+  it, for the harness's settings form. The settings that start a program, decide where a key is sent or loosen a rule are
+  marked; `gated_keys` lists them, and a harness skips them in the files of a project nobody trusted.
+- A **profile** routes each alias to a runner, with an optional model, thinking `effort` (`low`, `medium`, `high`) and
+  fallbacks. A runner that takes no effort still runs, and the explain view says so. One profile runs:
   `--profile` or `--runner` (every alias on one runner), then the harness's profile variable, then
   `routing.hosts.<caller>`, then `routing.profile`, then `default`.
 - Layers merge runners key by key and profiles alias by alias.
 - Every problem is collected and the whole profile is refused; the explain view says, for each alias, where it runs,
   on which model, and where each came from.
+- A change is written back with `apply(text, &change)`: one runner, route or profile of one layer's file, the rest of the
+  file as it was. The harness resolves the merged layers with the new text before it saves.
 - Each harness picks `subagent` or `inline` for its host runner in its own defaults, and marks the steps that need a
   clean context (those never run `inline`).
 - The router's older section (`[backends]` + `[models]`) is read as a layer with a hint per table.
@@ -111,9 +117,9 @@ The crates are taken by git tag:
 
 ```toml
 [dependencies]
-am-routing = { git = "https://github.com/Allied-Mastercomputer/zaratul", tag = "v0.8.0" }
-am-backend-router = { git = "https://github.com/Allied-Mastercomputer/zaratul", tag = "v0.8.0" }
-am-driver-claude-code = { git = "https://github.com/Allied-Mastercomputer/zaratul", tag = "v0.8.0" }
+am-routing = { git = "https://github.com/Allied-Mastercomputer/zaratul", tag = "v0.10.0" }
+am-backend-router = { git = "https://github.com/Allied-Mastercomputer/zaratul", tag = "v0.10.0" }
+am-driver-claude-code = { git = "https://github.com/Allied-Mastercomputer/zaratul", tag = "v0.10.0" }
 ```
 
 ```rust

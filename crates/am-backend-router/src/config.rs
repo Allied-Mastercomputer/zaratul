@@ -17,7 +17,7 @@
 
 use std::collections::BTreeMap;
 
-use am_backend_proto::{Alias, InstanceId, Settings};
+use am_backend_proto::{Alias, Effort, InstanceId, Settings};
 use serde::Deserialize;
 
 /// The whole section.
@@ -48,7 +48,7 @@ pub struct BackendConfig {
     pub settings: Settings,
 }
 
-/// An instance and its model.
+/// An instance, its model and the thinking effort.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Target {
@@ -56,6 +56,9 @@ pub struct Target {
     pub backend: InstanceId,
     /// The instance's model id.
     pub model: String,
+    /// The thinking effort; the model's default when absent.
+    #[serde(default)]
+    pub effort: Option<Effort>,
 }
 
 /// Where an alias goes: the first target, then each fallback in order.

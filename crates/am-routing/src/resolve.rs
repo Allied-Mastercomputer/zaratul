@@ -3,13 +3,13 @@
 
 use std::collections::BTreeMap;
 
-use am_backend_proto::{Alias, Env, InstanceId};
+use am_backend_proto::{Alias, Effort, Env, InstanceId};
 use am_backend_router::Registry;
 
 use crate::explain::Row;
 use crate::layers::{API, BUILT_IN, HOST};
 use crate::resolved::{AliasRoute, Place, Resolution};
-use crate::section::{Dispatch, RouteRow};
+use crate::section::{Dispatch, RouteRow, TargetTable};
 use crate::select::select;
 use crate::{Choice, Explain, Layers, Problem, Refused, Resolved, Rule, Sourced};
 
@@ -131,11 +131,11 @@ pub fn resolve(
         } else {
             format!("profiles.{profile}.{alias} ({})", route.layer)
         };
-        let ctx = Ctx { layers, choice, kinds: &kinds, env, alias, users: &users };
+        let ctx = Ctx { layers, choice, registry, kinds: &kinds, env, alias, users: &users };
         let targets = route.value.targets();
         let mut out = Vec::new();
-        for (i, (runner, model)) in targets.iter().enumerate() {
-            let Some(t) = ctx.target(runner, model.as_ref(), targets.len(), &mut problems, &mut warnings) else {
+        for (i, named) in targets.iter().enumerate() {
+            let Some(t) = ctx.target(named, targets.len(), &mut problems, &mut warnings) else {
                 continue;
             };
             rows.push(Row {
@@ -146,6 +146,7 @@ pub fn resolve(
                 model: t.model.clone().unwrap_or_else(|| "(the calling session's model)".into()),
                 route_from: from.clone(),
                 model_from: t.model_from.clone(),
+                effort: t.effort,
             });
             out.push(t);
         }
@@ -201,6 +202,7 @@ fn profile_routes(
 struct Ctx<'a> {
     layers: &'a Layers,
     choice: &'a Choice,
+    registry: &'a Registry,
     kinds: &'a [String],
     env: &'a Env,
     alias: &'a Alias,
@@ -211,13 +213,13 @@ impl Ctx<'_> {
     /// One target, checked; `None` when its runner is missing or has no kind.
     fn target(
         &self,
-        id: &InstanceId,
-        named: Option<&String>,
+        asked: &TargetTable,
         count: usize,
         problems: &mut Vec<Problem>,
         warnings: &mut Vec<String>,
     ) -> Option<Resolution> {
         let alias = self.alias;
+        let (id, named) = (&asked.runner, asked.model.as_ref());
         let Some(runner) = self.layers.runners.get(id) else {
             let known = self.layers.runners.keys().map(InstanceId::as_str).collect::<Vec<_>>().join(", ");
             problems.push(Problem::UnknownRunner { alias: alias.clone(), runner: id.clone(), known });
@@ -309,14 +311,30 @@ impl Ctx<'_> {
         } else {
             model_from
         };
-        if kind == API {
-            if let Some(var) = runner.text("key_env") {
-                if self.env.get(var).is_none() {
-                    warnings.push(format!("runner {id}: {var} is not set"));
-                }
-            }
+        if let Some(var) = runner.text("key_env").filter(|var| kind == API && self.env.get(var).is_none()) {
+            warnings.push(format!("runner {id}: {var} is not set"));
         }
-        Some(Resolution { runner: id.clone(), kind: kind.to_string(), place, model, model_from })
+        let effort = asked.effort.filter(|e| self.takes_effort(id, kind, place, *e, warnings));
+        Some(Resolution { runner: id.clone(), kind: kind.to_string(), place, model, model_from, effort })
+    }
+
+    /// Whether a target takes the route's effort; a warning when it does not.
+    fn takes_effort(
+        &self,
+        id: &InstanceId,
+        kind: &str,
+        place: Place,
+        effort: Effort,
+        warnings: &mut Vec<String>,
+    ) -> bool {
+        let why = match place {
+            Place::Chat => return true,
+            Place::Driver if self.registry.get(kind).is_none_or(|d| d.info().effort) => return true,
+            Place::Driver => format!("a {kind} runner takes none"),
+            Place::Host { .. } => "the calling session keeps its own".to_string(),
+        };
+        warnings.push(format!("alias {}: effort {} is not used on runner {id}: {why}", self.alias, effort.as_str()));
+        false
     }
 
     /// Where a target runs, as the explain view says it.

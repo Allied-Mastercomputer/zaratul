@@ -26,12 +26,50 @@ use am_backend_process::{
     child_env, find_executable, fresh_folder, run_streamed, version, Cmd, ProcessRunner, SystemRunner,
 };
 use am_backend_proto::{
-    Cancel, Capabilities, Driver, DriverError, Env, Event, Health, Instance, InstanceId, Report, Run, Settings,
-    SettingsReader,
+    Cancel, Capabilities, Driver, DriverError, DriverInfo, Env, Event, Health, Instance, InstanceId, Report, Run,
+    SettingGate, SettingInfo, SettingValue, Settings, SettingsReader,
 };
 
 /// The driver kind configuration names.
 pub const KIND: &str = "dsh";
+
+/// The driver and its settings.
+pub const INFO: DriverInfo = DriverInfo {
+    kind: KIND,
+    title: "DeepSeek Harness",
+    about: "Runs each step with the dsh program on this machine, on the providers its profile holds.",
+    effort: false,
+    settings: &[
+        SettingInfo {
+            key: "executable",
+            about: "The dsh program to run; the one on the PATH when unset.",
+            value: SettingValue::Path,
+            required: false,
+            gate: Some(SettingGate::StartsProgram),
+        },
+        SettingInfo {
+            key: "profile",
+            about: "The profile the program starts with; headless when unset.",
+            value: SettingValue::Text,
+            required: false,
+            gate: None,
+        },
+        SettingInfo {
+            key: "patches",
+            about: "Overlay files applied before the run's own; they may load plugins.",
+            value: SettingValue::List,
+            required: false,
+            gate: Some(SettingGate::StartsProgram),
+        },
+        SettingInfo {
+            key: "disable",
+            about: "More rows of the profile to turn off, besides the ones every run turns off.",
+            value: SettingValue::List,
+            required: false,
+            gate: None,
+        },
+    ],
+};
 
 /// The driver; starts programs through its runner.
 #[derive(Debug, Clone)]
@@ -77,8 +115,8 @@ impl Default for Boot {
 }
 
 impl Driver for Dsh {
-    fn kind(&self) -> &'static str {
-        KIND
+    fn info(&self) -> DriverInfo {
+        INFO
     }
 
     fn create(&self, id: InstanceId, settings: &Settings, env: &Env) -> Result<Arc<dyn Instance>, DriverError> {

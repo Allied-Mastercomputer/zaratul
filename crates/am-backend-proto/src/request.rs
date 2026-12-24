@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use crate::{Alias, InstanceId, Policy, ResumeToken};
+use crate::{Alias, Effort, InstanceId, Policy, ResumeToken};
 
 /// One unit of work, as the harness asks for it: which instance runs it is the router's choice.
 #[derive(Debug, Clone, PartialEq)]
@@ -59,4 +59,7 @@ pub struct Run<'a> {
     pub instance: &'a InstanceId,
     /// The instance's model for the request's alias.
     pub model: &'a str,
+    /// The thinking effort of the route (`None`: the model's default). A driver whose [`crate::DriverInfo::effort`] is
+    /// false ignores it.
+    pub effort: Option<Effort>,
 }
