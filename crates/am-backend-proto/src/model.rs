@@ -222,10 +222,9 @@ impl CallError {
         match self {
             CallError::Status { code, .. } => *code == 408 || *code == 429 || *code >= 500,
             CallError::Transport { .. } => true,
-            CallError::Auth { .. }
-            | CallError::Quota { .. }
-            | CallError::Protocol { .. }
-            | CallError::Cancelled => false,
+            CallError::Auth { .. } | CallError::Quota { .. } | CallError::Protocol { .. } | CallError::Cancelled => {
+                false
+            }
         }
     }
 }

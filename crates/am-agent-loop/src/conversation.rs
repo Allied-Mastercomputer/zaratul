@@ -58,7 +58,7 @@ impl Conversation {
     pub fn digest(&self, count: usize) -> String {
         let mut hash = 0xcbf2_9ce4_8422_2325_u64;
         for message in self.messages.iter().take(count) {
-            for byte in serde_json::to_vec(message).unwrap_or_default().into_iter().chain([b'\n']) {
+            for byte in serde_json::to_vec(message).unwrap_or_default().into_iter().chain(*b"\n") {
                 hash = (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3);
             }
         }
