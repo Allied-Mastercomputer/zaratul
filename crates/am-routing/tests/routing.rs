@@ -161,6 +161,28 @@ fn a_key_only_needs_the_api_driver_for_steps_but_not_for_the_chat() {
 }
 
 #[test]
+fn a_chat_goes_through_a_program_only_where_the_harness_can() {
+    let layers = Layers::new().with("defaults", defaults()).with(
+        "user",
+        section(json!({
+            "runners": {
+                "mine": { "kind": "claude-code", "models": { "agent": "sonnet" } },
+                "key": { "kind": "api", "key_env": "K", "models": { "agent": "x-chat" } }
+            },
+            "profiles": { "default": { "agent": { "runner": "mine", "fallback": ["key"] } } }
+        })),
+    );
+    let chat = || Step::new("chat", alias("agent"));
+    let e = refused(&layers, &Choice::default(), &[chat().chat()], &CLI);
+    assert_eq!(e.problems.len(), 1, "{e}");
+    assert!(e.to_string().contains("the chat needs a runner of kind api, and runner mine is kind claude-code"), "{e}");
+    let r = ok(&layers, &Choice::default(), &[chat().chat_through("claude-code")], &CLI, &Env::new());
+    let route = r.route(&alias("agent")).expect("routed");
+    let targets: Vec<_> = route.targets.iter().map(|t| (t.kind.as_str(), t.place, t.model.as_deref())).collect();
+    assert_eq!(targets, [("claude-code", Place::Chat, Some("sonnet")), ("api", Place::Chat, Some("x-chat"))]);
+}
+
+#[test]
 fn hybrid_key_and_cli_with_a_fallback_and_its_router_config() {
     let layers = Layers::new().with("defaults", defaults()).with(
         "user",

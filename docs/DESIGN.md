@@ -171,7 +171,7 @@ hosts = { claude-code = "plugin" }
 - The router's older section (`[backends]` + `[models]`) is read as a layer with a hint per table.
 
 `am-routing` turns the layers into a `Resolved` table: each alias's targets run on a driver, are handed out to the
-calling session (`host`), or serve the in-app chat (an `api` runner through the model client). Its
+calling session (`host`), or serve the in-app chat (an `api` runner through the model client, or a program the harness chats through). Its
 `router_config()` is the `am_backend_router::Config` (`[backends]` + `[models]`) the router loads, so drivers keep
 checking their own settings. A `host` runner is a route's only target: a handed-out step cannot fail over. What the
 engine cannot verify for a `host` runner (which model ran, whether the context was clean) is shown as asked, not as

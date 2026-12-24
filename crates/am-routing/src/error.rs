@@ -89,9 +89,11 @@ pub enum Problem {
         /// The driver kinds registered.
         known: String,
     },
-    /// The chat goes to a runner that is not a direct API one.
-    #[error("alias {alias}: the chat talks to an api runner, and runner {runner} is kind {kind}")]
-    ChatNeedsApi {
+    /// The chat goes to a runner of a kind it cannot go through.
+    #[error("alias {alias}: the chat needs a runner of kind {can}, and runner {runner} is kind {kind}")]
+    ChatCannotUse {
+        /// The kinds it can use.
+        can: String,
         /// The alias.
         alias: Alias,
         /// The runner.

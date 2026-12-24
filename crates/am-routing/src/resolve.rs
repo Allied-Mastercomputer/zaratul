@@ -19,7 +19,8 @@ pub enum Consumer {
     /// A model step: it runs on a router driver or is handed out to the calling session.
     #[default]
     Step,
-    /// The in-app chat: it talks to an `api` runner through the model client.
+    /// The in-app chat: it talks to an `api` runner through the model client, or to a program the harness can chat
+    /// through ([`Step::chat_through`]).
     Chat,
 }
 
@@ -36,13 +37,22 @@ pub struct Step {
     pub clean: bool,
     /// The step is off when its alias is not routed, instead of refusing the profile.
     pub optional: bool,
+    /// The runner kinds the chat can go through besides `api`.
+    pub chat_kinds: Vec<String>,
 }
 
 impl Step {
     /// A model step on `alias`.
     #[must_use]
     pub fn new(name: impl Into<String>, alias: Alias) -> Step {
-        Step { name: name.into(), alias, consumer: Consumer::Step, clean: false, optional: false }
+        Step {
+            name: name.into(),
+            alias,
+            consumer: Consumer::Step,
+            clean: false,
+            optional: false,
+            chat_kinds: Vec::new(),
+        }
     }
 
     /// The same needing a clean context.
@@ -64,6 +74,13 @@ impl Step {
     pub fn chat(mut self) -> Step {
         self.consumer = Consumer::Chat;
         self
+    }
+
+    /// The same chat, which the harness can also hold through a runner of `kind` (a program that keeps its own loop).
+    #[must_use]
+    pub fn chat_through(mut self, kind: impl Into<String>) -> Step {
+        self.chat_kinds.push(kind.into());
+        self.chat()
     }
 }
 
@@ -238,11 +255,15 @@ impl Ctx<'_> {
             }
             Place::Host { dispatch }
         } else if chat {
-            if kind != API {
-                problems.push(Problem::ChatNeedsApi {
+            let through = |k: &str| k == API || self.users.iter().all(|s| s.chat_kinds.iter().any(|own| own == k));
+            if !through(kind) {
+                let mut can: Vec<&str> = vec![API];
+                can.extend(self.users.iter().flat_map(|s| &s.chat_kinds).map(String::as_str).filter(|k| through(k)));
+                problems.push(Problem::ChatCannotUse {
                     alias: alias.clone(),
                     runner: id.clone(),
                     kind: kind.to_string(),
+                    can: can.join(" or "),
                 });
             }
             Place::Chat
