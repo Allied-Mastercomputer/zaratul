@@ -87,6 +87,11 @@ pub enum LoopEvent {
         /// The call failed or was refused.
         error: bool,
     },
+    /// Something the person should know that is no part of the conversation (the program shortened its context, say).
+    Notice {
+        /// What happened.
+        text: String,
+    },
     /// A turn ended.
     TurnEnded {
         /// Its number.

@@ -194,6 +194,15 @@ pub enum CallError {
         /// What is wrong.
         message: String,
     },
+    /// The account's usage limit is reached; nothing goes through until it resets.
+    #[error("usage limit reached: {message}")]
+    Quota {
+        /// Which limit, as the provider names it.
+        message: String,
+        /// When it resets, in seconds since the Unix epoch, when the provider says.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        resets_at: Option<i64>,
+    },
     /// The provider's answer could not be read.
     #[error("protocol: {message}")]
     Protocol {
@@ -213,7 +222,10 @@ impl CallError {
         match self {
             CallError::Status { code, .. } => *code == 408 || *code == 429 || *code >= 500,
             CallError::Transport { .. } => true,
-            CallError::Auth { .. } | CallError::Protocol { .. } | CallError::Cancelled => false,
+            CallError::Auth { .. }
+            | CallError::Quota { .. }
+            | CallError::Protocol { .. }
+            | CallError::Cancelled => false,
         }
     }
 }
@@ -252,5 +264,6 @@ mod tests {
         assert!(!status(404).retryable());
         assert!(CallError::Transport { message: "reset".into() }.retryable());
         assert!(!CallError::Cancelled.retryable());
+        assert!(!CallError::Quota { message: "five hours".into(), resets_at: Some(1) }.retryable());
     }
 }

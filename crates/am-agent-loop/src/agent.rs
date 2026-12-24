@@ -9,12 +9,11 @@ use am_backend_proto::{
 use serde::{Deserialize, Serialize};
 
 use crate::conversation::Conversation;
+use crate::dispatch::Dispatch;
 use crate::event::LoopEvent;
 use crate::inbox::Inbox;
-use crate::ports::{
-    ApprovalRequest, Approvals, Decision, Gate, NoApprovals, NoContext, PromptSource, ToolHost, ToolInfo, ToolOutput,
-    TurnContext,
-};
+use crate::ports::{Approvals, NoApprovals, NoContext, PromptSource, ToolHost, ToolInfo, ToolOutput, TurnContext};
+use crate::runner::{Native, TurnRunner};
 use crate::{ABORTED_BEFORE_DISPATCH, OUTCOME_UNKNOWN};
 
 /// How an agent calls its model.
@@ -87,10 +86,9 @@ pub struct TurnEnd {
 /// An agent: a conversation and the ports it runs turns with.
 pub struct Agent {
     model: Arc<dyn ModelCall>,
-    tools: Arc<dyn ToolHost>,
+    dispatch: Dispatch,
     prompt: Arc<dyn PromptSource>,
     context: Arc<dyn TurnContext>,
-    approvals: Arc<dyn Approvals>,
     config: LoopConfig,
     conversation: Conversation,
     inbox: Inbox,
@@ -119,10 +117,9 @@ impl Agent {
     ) -> Agent {
         Agent {
             model,
-            tools,
+            dispatch: Dispatch::new(tools, Arc::new(NoApprovals)),
             prompt,
             context: Arc::new(NoContext),
-            approvals: Arc::new(NoApprovals),
             config,
             conversation: Conversation::default(),
             inbox: Inbox::default(),
@@ -133,7 +130,7 @@ impl Agent {
     /// The same asking `approvals` about risky calls.
     #[must_use]
     pub fn with_approvals(mut self, approvals: Arc<dyn Approvals>) -> Agent {
-        self.approvals = approvals;
+        self.dispatch = self.dispatch.with_approvals(approvals);
         self
     }
 
@@ -213,7 +210,7 @@ impl Agent {
         sink: &mut dyn FnMut(LoopEvent),
         usage: &mut Usage,
     ) -> Option<EndReason> {
-        let tools = self.tools.tools();
+        let tools = self.dispatch.tools();
         let request = ModelRequest {
             model: self.config.model.clone(),
             system: self.prompt.sections(),
@@ -296,7 +293,7 @@ impl Agent {
             let mut outputs: Vec<Option<ToolOutput>> = batch.iter().map(|_| None).collect();
             let mut admitted = Vec::new();
             for (k, call) in batch.iter().enumerate() {
-                match self.admit(call, tools, cancel, sink) {
+                match self.dispatch.admit(call, tools, cancel, sink) {
                     Ok(()) => admitted.push(k),
                     Err(refused) => outputs[k] = Some(refused),
                 }
@@ -304,10 +301,10 @@ impl Agent {
             for &k in &admitted {
                 sink(LoopEvent::ToolStarted { id: batch[k].id.clone(), name: batch[k].name.clone() });
             }
-            let host = &self.tools;
+            let dispatch = &self.dispatch;
             thread::scope(|scope| {
                 let running: Vec<_> =
-                    admitted.iter().map(|&k| (k, scope.spawn(move || host.run(&batch[k], cancel)))).collect();
+                    admitted.iter().map(|&k| (k, scope.spawn(move || dispatch.run(&batch[k], cancel)))).collect();
                 for (k, handle) in running {
                     outputs[k] = Some(handle.join().unwrap_or_else(|_| ToolOutput::failed(OUTCOME_UNKNOWN)));
                 }
@@ -318,35 +315,23 @@ impl Agent {
             start = end;
         }
     }
+}
 
-    /// Whether `call` may run; the refusal the model reads when not.
-    fn admit(
-        &self,
-        call: &ToolCall,
-        tools: &[ToolInfo],
-        cancel: &Cancel,
-        sink: &mut dyn FnMut(LoopEvent),
-    ) -> Result<(), ToolOutput> {
-        if !tools.iter().any(|t| t.spec.name == call.name) {
-            return Err(ToolOutput::failed(format!("There is no tool named {}.", call.name)));
-        }
-        match self.tools.gate(call) {
-            Gate::Run => Ok(()),
-            Gate::Refuse { reason } => Err(ToolOutput::failed(reason)),
-            Gate::Ask { summary } => {
-                sink(LoopEvent::ApprovalAsked { id: call.id.clone(), summary: summary.clone() });
-                let decision = self.approvals.ask(&ApprovalRequest { call: call.clone(), summary }, cancel);
-                sink(LoopEvent::ApprovalDecided { id: call.id.clone(), decision: decision.clone() });
-                match decision {
-                    Decision::Allow => Ok(()),
-                    Decision::Reject { reason } => Err(ToolOutput::failed(match reason {
-                        Some(r) => format!("The user rejected this call: {r}"),
-                        None => "The user rejected this call.".to_string(),
-                    })),
-                    Decision::Cancelled => Err(ToolOutput::failed("Not run: the approval was withdrawn.")),
-                    Decision::Unavailable => Err(ToolOutput::failed("Not run: no one could approve this call.")),
-                }
-            }
-        }
+/// The loop keeps nothing outside its conversation, so it has no session of a program to go back to.
+impl TurnRunner for Agent {
+    fn run_turn(&mut self, input: &str, cancel: &Cancel, sink: &mut dyn FnMut(LoopEvent)) -> TurnEnd {
+        Agent::run_turn(self, input, cancel, sink)
+    }
+
+    fn inbox(&self) -> Inbox {
+        Agent::inbox(self)
+    }
+
+    fn conversation(&self) -> &Conversation {
+        Agent::conversation(self)
+    }
+
+    fn restore(&mut self, conversation: Conversation, _: Option<Native>) {
+        Agent::restore(self, conversation);
     }
 }

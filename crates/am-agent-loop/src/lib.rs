@@ -8,24 +8,31 @@
 //! reported as a [`LoopEvent`] before the next request is built, so the host can log it. Input that arrives while a
 //! turn runs goes to the [`Inbox`] and is claimed by the next step.
 //!
+//! A host that also runs turns another way (a program with its own loop) holds a [`TurnRunner`]; what may run is
+//! decided in one place for all of them ([`Dispatch`]).
+//!
 //! The history always stays paired: every tool call gets a result. A call the turn never dispatched gets
 //! [`ABORTED_BEFORE_DISPATCH`]; a call whose result was lost (a tool that panicked, a restored conversation that
 //! ended mid-call) gets [`OUTCOME_UNKNOWN`].
 
 mod agent;
 mod conversation;
+mod dispatch;
 mod event;
 mod inbox;
 mod ports;
+mod runner;
 
 pub use agent::{Agent, EndReason, LoopConfig, TurnEnd};
 pub use conversation::Conversation;
+pub use dispatch::Dispatch;
 pub use event::LoopEvent;
 pub use inbox::Inbox;
 pub use ports::{
     ApprovalRequest, Approvals, Decision, Gate, NoApprovals, NoContext, PromptSource, ToolHost, ToolInfo, ToolOutput,
     TurnContext,
 };
+pub use runner::{Native, TurnRunner};
 
 /// The result of a tool call the turn stopped before dispatching.
 pub const ABORTED_BEFORE_DISPATCH: &str = "Not run: the turn stopped before this call was dispatched.";
