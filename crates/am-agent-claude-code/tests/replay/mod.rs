@@ -6,6 +6,7 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::io;
 use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -232,9 +233,11 @@ impl Duplex for Replay {
     }
 }
 
-/// An empty folder of this test's own.
+/// An empty folder of the caller's own: two tests may replay the same run at the same time.
 pub fn folder(tag: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("am-agent-claude-code-{tag}-{}", std::process::id()));
+    static MADE: AtomicUsize = AtomicUsize::new(0);
+    let (process, made) = (std::process::id(), MADE.fetch_add(1, Ordering::Relaxed));
+    let dir = std::env::temp_dir().join(format!("am-agent-claude-code-{tag}-{process}-{made}"));
     let _ = std::fs::remove_dir_all(&dir);
     dir
 }
