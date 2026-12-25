@@ -130,6 +130,19 @@ fn cli_adapters_only_with_a_member_override() {
     assert!(explain.contains("warning: alias agent: not routed, so chat is off"), "{explain}");
 }
 
+#[test]
+fn a_step_that_runs_unrouted_is_neither_off_nor_refused() {
+    let layers = Layers::new().with("defaults", defaults());
+    let warned = |steps: &[Step]| ok(&layers, &Choice::default(), steps, &CLI, &Env::new()).explain().warnings.clone();
+    let unrouted = Step::new("review", alias("extra")).runs_unrouted();
+    assert_eq!(warned(std::slice::from_ref(&unrouted)), Vec::<String>::new());
+    let optional = Step::new("recap", alias("extra")).optional();
+    assert_eq!(warned(&[unrouted.clone(), optional]), ["alias extra: not routed, so recap is off"]);
+    let needed = Step::new("fix", alias("extra"));
+    let problem = refused(&layers, &Choice::default(), &[unrouted, needed], &CLI).to_string();
+    assert!(problem.contains("needed by fix") && !problem.contains("review"), "{problem}");
+}
+
 fn key_only() -> Layers {
     Layers::new()
         .with("defaults", defaults())

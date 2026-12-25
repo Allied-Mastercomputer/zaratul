@@ -37,6 +37,8 @@ pub struct Step {
     pub clean: bool,
     /// The step is off when its alias is not routed, instead of refusing the profile.
     pub optional: bool,
+    /// The step runs without a route too, on a default of the harness's own.
+    pub runs_unrouted: bool,
     /// The runner kinds the chat can go through besides `api`.
     pub chat_kinds: Vec<String>,
 }
@@ -51,6 +53,7 @@ impl Step {
             consumer: Consumer::Step,
             clean: false,
             optional: false,
+            runs_unrouted: false,
             chat_kinds: Vec::new(),
         }
     }
@@ -66,6 +69,13 @@ impl Step {
     #[must_use]
     pub fn optional(mut self) -> Step {
         self.optional = true;
+        self
+    }
+
+    /// The same running on a default of the harness's own when its alias is not routed.
+    #[must_use]
+    pub fn runs_unrouted(mut self) -> Step {
+        self.runs_unrouted = true;
         self
     }
 
@@ -117,12 +127,15 @@ pub fn resolve(
     let mut rows = Vec::new();
     for alias in aliases {
         let users: Vec<&Step> = steps.iter().filter(|s| &s.alias == alias).collect();
-        let names = users.iter().map(|s| s.name.as_str()).collect::<Vec<_>>().join(", ");
         let Some(route) = routes.get(alias) else {
-            if users.iter().all(|s| s.optional) {
+            let without: Vec<&&Step> = users.iter().filter(|s| !s.runs_unrouted).collect();
+            let names = without.iter().map(|s| s.name.as_str()).collect::<Vec<_>>().join(", ");
+            if without.iter().any(|s| !s.optional) {
+                if known {
+                    problems.push(Problem::NotRouted { alias: alias.clone(), profile: profile.clone(), steps: names });
+                }
+            } else if !without.is_empty() {
                 warnings.push(format!("alias {alias}: not routed, so {names} is off"));
-            } else if known {
-                problems.push(Problem::NotRouted { alias: alias.clone(), profile: profile.clone(), steps: names });
             }
             continue;
         };
