@@ -104,8 +104,15 @@ fn the_program_gets_our_prompt_and_tools_and_no_key() {
     assert!(args.iter().any(|a| a == "--strict-mcp-config") && !args.iter().any(|a| a == "--resume"));
     assert_eq!(std::fs::read_to_string(after("--system-prompt-file")).unwrap(), "You are the clerk.\n\nBe short.");
     assert!(!std::path::Path::new(&after("--mcp-config")).exists(), "the token's file is gone after the turn");
-    let env = r.runs.commands.lock().unwrap()[0].env.clone();
-    assert_eq!(env, [("HOME".into(), "/home/x".into())]);
+    let cmd = r.runs.commands.lock().unwrap()[0].clone();
+    let runtime = std::path::PathBuf::from(&cmd.env[1].1);
+    assert_eq!(cmd.env, [("HOME".into(), "/home/x".into()), ("XDG_RUNTIME_DIR".into(), runtime.clone().into())]);
+    assert!(runtime.starts_with(cmd.cwd.unwrap()), "no other session finds the program in a runtime folder of its own");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        assert_eq!(std::fs::metadata(&runtime).unwrap().permissions().mode() & 0o777, 0o700);
+    }
 }
 
 #[test]

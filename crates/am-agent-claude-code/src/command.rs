@@ -13,8 +13,13 @@ use crate::server::{Endpoint, SERVER};
 /// Variables that would send the chat to another account than the one the person signed in with.
 const CREDENTIALS: [&str; 3] = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL"];
 
+/// The runtime folder the program finds other sessions of itself through, and is found by them; it gets one of its own
+/// inside the session's folder, so no other session can reach the program or send it text during a turn.
+const RUNTIME_VAR: &str = "XDG_RUNTIME_DIR";
+
 const SYSTEM: &str = "system.md";
 const TOOLS: &str = "tools.json";
+const RUNTIME: &str = "run";
 
 /// How a session's turns run.
 #[derive(Debug, Clone)]
@@ -34,6 +39,17 @@ pub struct Settings {
     /// The session's own folder for the program. It must stay the same: the program finds its sessions by the folder
     /// it runs in.
     pub folder: PathBuf,
+}
+
+/// Make the folder at `path`, open to this user alone.
+fn private_dir(path: &Path) -> io::Result<()> {
+    fs::create_dir_all(path)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        fs::set_permissions(path, fs::Permissions::from_mode(0o700))?;
+    }
+    Ok(())
 }
 
 /// Write `text` to `path`, readable by this user alone.
@@ -88,9 +104,11 @@ pub(crate) fn prepare(
         cmd = cmd.args(["--resume", id]);
     }
     for (k, v) in child_env(&settings.env) {
-        if !CREDENTIALS.contains(&k.as_str()) {
+        if !CREDENTIALS.contains(&k.as_str()) && k != RUNTIME_VAR {
             cmd = cmd.env(k, v);
         }
     }
-    Ok(cmd)
+    let runtime = folder.join(RUNTIME);
+    private_dir(&runtime)?;
+    Ok(cmd.env(RUNTIME_VAR, &runtime))
 }
