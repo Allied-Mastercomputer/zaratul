@@ -30,6 +30,21 @@ impl Native {
     }
 }
 
+/// How a compaction asked for ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CompactOutcome {
+    /// The history is now a summary and its newest messages ([`LoopEvent::Compacted`] told it).
+    Compacted,
+    /// There was nothing to summarize.
+    Nothing,
+    /// The summary failed and the history stays as it was ([`LoopEvent::CompactFailed`] told why).
+    Failed,
+    /// It was cancelled; the history stays as it was.
+    Cancelled,
+    /// This runner cannot compact.
+    Unsupported,
+}
+
 /// Runs the turns of one session.
 pub trait TurnRunner: Send {
     /// Run one turn on `input`. Every message is reported as [`LoopEvent::Appended`] before the model acts on it,
@@ -42,10 +57,9 @@ pub trait TurnRunner: Send {
         self.run_turn(crate::RESUME, cancel, sink)
     }
 
-    /// Compact the history now, at the person's word, between turns. False when this runner cannot, or had nothing to
-    /// compact; by default it cannot.
-    fn compact(&mut self, _cancel: &Cancel, _sink: &mut dyn FnMut(LoopEvent)) -> bool {
-        false
+    /// Compact the history now, at the person's word, between turns; by default this runner cannot.
+    fn compact(&mut self, _cancel: &Cancel, _sink: &mut dyn FnMut(LoopEvent)) -> CompactOutcome {
+        CompactOutcome::Unsupported
     }
 
     /// A handle to push input to while a turn runs.

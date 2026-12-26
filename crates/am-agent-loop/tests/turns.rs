@@ -6,9 +6,9 @@ use std::thread;
 use std::time::Duration;
 
 use am_agent_loop::{
-    Agent, ApprovalRequest, Approvals, CompactReason, Compaction, Conversation, Decision, EndReason, Gate, Inbox,
-    LoopConfig, LoopEvent, ToolHost, ToolInfo, ToolOutput, TurnContext, ABORTED_BEFORE_DISPATCH, COMPACTED_PREAMBLE,
-    COMPACT_PROMPT, OUTCOME_UNKNOWN,
+    Agent, ApprovalRequest, Approvals, CompactOutcome, CompactReason, Compaction, Conversation, Decision, EndReason,
+    Gate, Inbox, LoopConfig, LoopEvent, ToolHost, ToolInfo, ToolOutput, TurnContext, ABORTED_BEFORE_DISPATCH,
+    COMPACTED_PREAMBLE, COMPACT_PROMPT, OUTCOME_UNKNOWN,
 };
 use am_backend_proto::{CallEnd, CallError, Cancel, Event, Message, Reply, Section, Stop, ToolCall, ToolSpec, Usage};
 use am_backend_testkit::{FakeModel, Scripted};
@@ -530,13 +530,15 @@ fn compaction_asked_for_summarizes_once_and_then_has_nothing_to_do() {
     let mut agent = compacting(&model, &tools, 0);
     run(&mut agent, "one", &Cancel::new());
     let mut events = Vec::new();
-    assert!(agent.compact(&Cancel::new(), &mut |e| events.push(e)));
+    assert_eq!(agent.compact(&Cancel::new(), &mut |e| events.push(e)), CompactOutcome::Compacted);
+    assert!(matches!(events.first(), Some(LoopEvent::Compacting { reason: CompactReason::Manual })), "{events:?}");
     assert!(matches!(
         compactions(&events)[..],
         [LoopEvent::Compacted { reason: CompactReason::Manual, kept: Some(0), .. }]
     ));
     assert_eq!(agent.conversation().messages.len(), 1);
-    assert!(!agent.compact(&Cancel::new(), &mut |e| events.push(e)), "a lone summary is not summarized again");
+    let again = agent.compact(&Cancel::new(), &mut |e| events.push(e));
+    assert_eq!(again, CompactOutcome::Nothing, "a lone summary is not summarized again");
     assert_eq!(model.requests().len(), 2);
 }
 
@@ -550,6 +552,10 @@ fn a_failed_summary_leaves_the_conversation_and_the_turn_goes_on() {
     let (end, events) = run(&mut agent, "two", &Cancel::new());
     assert_eq!(end.reason, EndReason::Done);
     assert_eq!(compactions(&events).len(), 0, "{events:?}");
-    assert!(events.iter().any(|e| matches!(e, LoopEvent::Notice { text } if text.starts_with("Compaction failed"))));
+    let failed = events.iter().find_map(|e| match e {
+        LoopEvent::CompactFailed { reason: CompactReason::Auto, error } => Some(error.as_str()),
+        _ => None,
+    });
+    assert!(failed.is_some_and(|e| e.starts_with("the summary failed")), "{events:?}");
     assert_eq!(users(&agent.conversation().messages), ["one", "two"]);
 }

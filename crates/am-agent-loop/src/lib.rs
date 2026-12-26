@@ -34,7 +34,7 @@ pub use ports::{
     ApprovalRequest, Approvals, Decision, Gate, NoApprovals, NoContext, PromptSource, ToolHost, ToolInfo, ToolOutput,
     TurnContext,
 };
-pub use runner::{Native, TurnRunner};
+pub use runner::{CompactOutcome, Native, TurnRunner};
 
 /// The message a resumed turn opens with when the history does not end with the person's message or a tool result
 /// (a model cannot be asked to go on from its own last answer), or when its runner needs a message to open a turn.

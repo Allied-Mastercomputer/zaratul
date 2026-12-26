@@ -14,7 +14,7 @@ use crate::dispatch::Dispatch;
 use crate::event::{CompactReason, LoopEvent};
 use crate::inbox::Inbox;
 use crate::ports::{Approvals, NoApprovals, NoContext, PromptSource, ToolHost, ToolInfo, ToolOutput, TurnContext};
-use crate::runner::{Native, TurnRunner};
+use crate::runner::{CompactOutcome, Native, TurnRunner};
 use crate::{ABORTED_BEFORE_DISPATCH, OUTCOME_UNKNOWN};
 
 /// How an agent calls its model.
@@ -166,10 +166,12 @@ impl Agent {
         self.held = None;
     }
 
-    /// Compact the conversation now, at the person's word: all but its newest messages become one summary. False when
-    /// there was nothing to compact, the summary failed (told as a notice) or the call was cancelled.
-    pub fn compact(&mut self, cancel: &Cancel, sink: &mut dyn FnMut(LoopEvent)) -> bool {
-        self.compact_for(CompactReason::Manual, cancel, sink).is_some()
+    /// Compact the conversation now, at the person's word: all but its newest messages become one summary.
+    pub fn compact(&mut self, cancel: &Cancel, sink: &mut dyn FnMut(LoopEvent)) -> CompactOutcome {
+        match self.compact_for(CompactReason::Manual, cancel, sink) {
+            Ok(_) => CompactOutcome::Compacted,
+            Err(outcome) => outcome,
+        }
     }
 
     /// Run one turn on `input` until the model answers without a tool call, the step cap, a cancel or a failed call.
@@ -214,7 +216,7 @@ impl Agent {
             if let Some(policy) = self.config.compact {
                 let held = self.held.unwrap_or_else(|| compact::estimate(&self.conversation.messages));
                 if held > policy.limit() {
-                    if let Some(spent) = self.compact_for(CompactReason::Auto, cancel, sink) {
+                    if let Ok(spent) = self.compact_for(CompactReason::Auto, cancel, sink) {
                         usage = usage.plus(spent);
                     }
                 }
@@ -310,14 +312,15 @@ impl Agent {
         }
     }
 
-    /// Replace all but the newest messages with one summary the model writes; the tokens it spent, or `None` when
-    /// nothing changed.
+    /// Replace all but the newest messages with one summary the model writes; the tokens it spent, or why nothing
+    /// changed. A summary asked for is told as [`LoopEvent::Compacting`], then [`LoopEvent::Compacted`] or
+    /// [`LoopEvent::CompactFailed`]; a cancelled one ends with neither.
     fn compact_for(
         &mut self,
         reason: CompactReason,
         cancel: &Cancel,
         sink: &mut dyn FnMut(LoopEvent),
-    ) -> Option<Usage> {
+    ) -> Result<Usage, CompactOutcome> {
         let keep = self.config.compact.map_or(compact::KEEP, |c| c.keep);
         let messages = &self.conversation.messages;
         let mut start = compact::tail_start(messages, keep);
@@ -327,7 +330,7 @@ impl Agent {
         }
         let head = &messages[..start];
         if head.is_empty() || (head.len() == 1 && compact::is_summary(&head[0])) {
-            return None;
+            return Err(CompactOutcome::Nothing);
         }
         let mut asked = head.to_vec();
         asked.push(Message::user(compact::COMPACT_PROMPT));
@@ -340,19 +343,19 @@ impl Agent {
             thinking: self.config.thinking,
             cache_key: self.config.cache_key.clone(),
         };
+        sink(LoopEvent::Compacting { reason });
         let end = match self.model.call(&request, cancel, &mut |_| {}) {
             Ok(end) if !end.reply.text.trim().is_empty() => end,
             Ok(_) => {
-                let text = "The summary came back empty; the conversation stays as it was.".to_string();
-                sink(LoopEvent::Notice { text });
-                return None;
+                let error = "the summary came back empty; the conversation stays as it was".to_string();
+                sink(LoopEvent::CompactFailed { reason, error });
+                return Err(CompactOutcome::Failed);
             }
-            Err(CallError::Cancelled) => return None,
+            Err(CallError::Cancelled) => return Err(CompactOutcome::Cancelled),
             Err(error) => {
-                sink(LoopEvent::Notice {
-                    text: format!("Compaction failed ({error}); the conversation stays as it was."),
-                });
-                return None;
+                let error = format!("the summary failed ({error}); the conversation stays as it was");
+                sink(LoopEvent::CompactFailed { reason, error });
+                return Err(CompactOutcome::Failed);
             }
         };
         let before = self.held.unwrap_or_else(|| compact::estimate(messages));
@@ -369,7 +372,7 @@ impl Agent {
             kept: Some(kept),
             usage: end.usage,
         });
-        Some(end.usage)
+        Ok(end.usage)
     }
 
     /// The tool calls of one reply, in model order: a run of read-only calls goes at once (up to `parallel`), any
@@ -428,7 +431,7 @@ impl TurnRunner for Agent {
         Agent::resume(self, cancel, sink)
     }
 
-    fn compact(&mut self, cancel: &Cancel, sink: &mut dyn FnMut(LoopEvent)) -> bool {
+    fn compact(&mut self, cancel: &Cancel, sink: &mut dyn FnMut(LoopEvent)) -> CompactOutcome {
         Agent::compact(self, cancel, sink)
     }
 

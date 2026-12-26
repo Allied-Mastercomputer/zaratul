@@ -19,3 +19,7 @@ mod turn;
 pub use command::Settings;
 pub use runner::ClaudeAgent;
 pub use server::{Endpoint, ToolCalls, ToolServer, SERVER};
+
+/// About the most characters of one tool result the program hands its model whole: a longer one reaches the model as
+/// a short preview and a path it cannot read, so a host keeps its results under it.
+pub const RESULT_LIMIT: usize = 50_000;

@@ -92,6 +92,18 @@ pub enum LoopEvent {
         /// What happened.
         text: String,
     },
+    /// A compaction began: the model is asked for the summary.
+    Compacting {
+        /// Whether the person asked for it or the context ran full.
+        reason: CompactReason,
+    },
+    /// A compaction failed and the conversation stays as it was.
+    CompactFailed {
+        /// Whether the person asked for it or the context ran full.
+        reason: CompactReason,
+        /// Why, in one line for the person.
+        error: String,
+    },
     /// The earlier conversation was shortened to fit the model's context; told in its place among the turn's events.
     Compacted {
         /// Whether the person asked for it or the context ran full.

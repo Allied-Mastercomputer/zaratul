@@ -60,7 +60,8 @@ pub trait ToolHost: Send + Sync {
     /// Whether `call` may run.
     fn gate(&self, call: &ToolCall) -> Gate;
 
-    /// Run `call`; a long call stops soon after `cancel` is set.
+    /// Run `call`; a long call stops soon after `cancel` is set. A result for a program that runs its own loop stays
+    /// under that program's limit (`am_agent_claude_code::RESULT_LIMIT` for one), or the model gets only a preview.
     fn run(&self, call: &ToolCall, cancel: &Cancel) -> ToolOutput;
 }
 
