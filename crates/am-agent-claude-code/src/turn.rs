@@ -263,7 +263,8 @@ impl<'a> Turn<'a> {
             Line::Limit(limit) => self.limit = limit.reached.then_some(limit),
             Line::Compacted { manual, before } => {
                 let reason = if manual { CompactReason::Manual } else { CompactReason::Auto };
-                (self.sink)(LoopEvent::Compacted { reason, before, summary: None });
+                let usage = Usage::default();
+                (self.sink)(LoopEvent::Compacted { reason, before, summary: None, kept: None, usage });
             }
             Line::Refused { kind } => self.refused = Some(kind),
             Line::Ended(ended) => {

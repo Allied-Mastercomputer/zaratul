@@ -8,9 +8,10 @@ use am_backend_proto::{
 };
 use serde::{Deserialize, Serialize};
 
+use crate::compact::{self, Compaction};
 use crate::conversation::Conversation;
 use crate::dispatch::Dispatch;
-use crate::event::LoopEvent;
+use crate::event::{CompactReason, LoopEvent};
 use crate::inbox::Inbox;
 use crate::ports::{Approvals, NoApprovals, NoContext, PromptSource, ToolHost, ToolInfo, ToolOutput, TurnContext};
 use crate::runner::{Native, TurnRunner};
@@ -31,6 +32,8 @@ pub struct LoopConfig {
     pub parallel: usize,
     /// The prompt-cache key sent with every request (`None`: none), one per conversation.
     pub cache_key: Option<String>,
+    /// When the conversation is compacted on its own (`None`: only when asked).
+    pub compact: Option<Compaction>,
 }
 
 impl LoopConfig {
@@ -44,6 +47,7 @@ impl LoopConfig {
             thinking: None,
             parallel: 4,
             cache_key: None,
+            compact: None,
         }
     }
 }
@@ -93,6 +97,8 @@ pub struct Agent {
     conversation: Conversation,
     inbox: Inbox,
     turns: u32,
+    /// The tokens the last model call held (its input and output), until the conversation changes shape.
+    held: Option<u64>,
 }
 
 impl std::fmt::Debug for Agent {
@@ -124,6 +130,7 @@ impl Agent {
             conversation: Conversation::default(),
             inbox: Inbox::default(),
             turns: 0,
+            held: None,
         }
     }
 
@@ -156,6 +163,13 @@ impl Agent {
     /// Continue from `conversation` (a snapshot), with its tool calls paired.
     pub fn restore(&mut self, conversation: Conversation) {
         self.conversation = conversation.paired();
+        self.held = None;
+    }
+
+    /// Compact the conversation now, at the person's word: all but its newest messages become one summary. False when
+    /// there was nothing to compact, the summary failed (told as a notice) or the call was cancelled.
+    pub fn compact(&mut self, cancel: &Cancel, sink: &mut dyn FnMut(LoopEvent)) -> bool {
+        self.compact_for(CompactReason::Manual, cancel, sink).is_some()
     }
 
     /// Run one turn on `input` until the model answers without a tool call, the step cap, a cancel or a failed call.
@@ -196,6 +210,14 @@ impl Agent {
             }
             if cancel.is_cancelled() {
                 break EndReason::Cancelled;
+            }
+            if let Some(policy) = self.config.compact {
+                let held = self.held.unwrap_or_else(|| compact::estimate(&self.conversation.messages));
+                if held > policy.limit() {
+                    if let Some(spent) = self.compact_for(CompactReason::Auto, cancel, sink) {
+                        usage = usage.plus(spent);
+                    }
+                }
             }
             steps += 1;
             if let Some(reason) = self.step(steps, cancel, sink, &mut usage) {
@@ -252,6 +274,8 @@ impl Agent {
         match result {
             Ok(end) => {
                 *usage = usage.plus(end.usage);
+                let u = end.usage;
+                self.held = Some(u.input + u.cache_read + u.cache_write + u.output);
                 sink(LoopEvent::StepEnded {
                     step,
                     stop: end.stop.clone(),
@@ -284,6 +308,68 @@ impl Agent {
                 Some(if error == CallError::Cancelled { EndReason::Cancelled } else { EndReason::Failed { error } })
             }
         }
+    }
+
+    /// Replace all but the newest messages with one summary the model writes; the tokens it spent, or `None` when
+    /// nothing changed.
+    fn compact_for(
+        &mut self,
+        reason: CompactReason,
+        cancel: &Cancel,
+        sink: &mut dyn FnMut(LoopEvent),
+    ) -> Option<Usage> {
+        let keep = self.config.compact.map_or(compact::KEEP, |c| c.keep);
+        let messages = &self.conversation.messages;
+        let mut start = compact::tail_start(messages, keep);
+        if start == 0 && reason == CompactReason::Manual {
+            // asked for while everything would be kept: the whole conversation is summarized
+            start = messages.len();
+        }
+        let head = &messages[..start];
+        if head.is_empty() || (head.len() == 1 && compact::is_summary(&head[0])) {
+            return None;
+        }
+        let mut asked = head.to_vec();
+        asked.push(Message::user(compact::COMPACT_PROMPT));
+        let request = ModelRequest {
+            model: self.config.model.clone(),
+            system: self.prompt.sections(),
+            messages: asked,
+            tools: self.dispatch.tools().iter().map(|t| t.spec.clone()).collect(),
+            max_tokens: self.config.max_tokens,
+            thinking: self.config.thinking,
+            cache_key: self.config.cache_key.clone(),
+        };
+        let end = match self.model.call(&request, cancel, &mut |_| {}) {
+            Ok(end) if !end.reply.text.trim().is_empty() => end,
+            Ok(_) => {
+                let text = "The summary came back empty; the conversation stays as it was.".to_string();
+                sink(LoopEvent::Notice { text });
+                return None;
+            }
+            Err(CallError::Cancelled) => return None,
+            Err(error) => {
+                sink(LoopEvent::Notice {
+                    text: format!("Compaction failed ({error}); the conversation stays as it was."),
+                });
+                return None;
+            }
+        };
+        let before = self.held.unwrap_or_else(|| compact::estimate(messages));
+        let summary = end.reply.text.trim().to_string();
+        let mut next = vec![compact::compacted_message(&summary)];
+        next.extend_from_slice(&messages[start..]);
+        let kept = next.len() - 1;
+        self.conversation.messages = next;
+        self.held = None;
+        sink(LoopEvent::Compacted {
+            reason,
+            before: Some(before),
+            summary: Some(summary),
+            kept: Some(kept),
+            usage: end.usage,
+        });
+        Some(end.usage)
     }
 
     /// The tool calls of one reply, in model order: a run of read-only calls goes at once (up to `parallel`), any
@@ -340,6 +426,10 @@ impl TurnRunner for Agent {
 
     fn resume(&mut self, cancel: &Cancel, sink: &mut dyn FnMut(LoopEvent)) -> TurnEnd {
         Agent::resume(self, cancel, sink)
+    }
+
+    fn compact(&mut self, cancel: &Cancel, sink: &mut dyn FnMut(LoopEvent)) -> bool {
+        Agent::compact(self, cancel, sink)
     }
 
     fn inbox(&self) -> Inbox {

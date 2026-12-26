@@ -16,6 +16,7 @@
 //! ended mid-call) gets [`OUTCOME_UNKNOWN`].
 
 mod agent;
+mod compact;
 mod conversation;
 mod dispatch;
 mod event;
@@ -24,6 +25,7 @@ mod ports;
 mod runner;
 
 pub use agent::{Agent, EndReason, LoopConfig, TurnEnd};
+pub use compact::{compacted_message, Compaction, COMPACTED_PREAMBLE, COMPACT_PROMPT, KEEP};
 pub use conversation::Conversation;
 pub use dispatch::Dispatch;
 pub use event::{CompactReason, LoopEvent};

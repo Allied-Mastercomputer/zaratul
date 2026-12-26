@@ -100,7 +100,13 @@ fn a_compaction_by_the_program_is_told_in_its_place() {
     let r = run("compact", "Say hello.");
     r.sound();
     let at = r.events.iter().position(|e| matches!(e, LoopEvent::Compacted { .. })).unwrap();
-    let want = LoopEvent::Compacted { reason: CompactReason::Auto, before: Some(160_000), summary: None };
+    let want = LoopEvent::Compacted {
+        reason: CompactReason::Auto,
+        before: Some(160_000),
+        summary: None,
+        kept: None,
+        usage: am_backend_proto::Usage::default(),
+    };
     assert_eq!(r.events[at], want);
     let text = r.events.iter().position(|e| matches!(e, LoopEvent::Model { event: Event::Text { .. } })).unwrap();
     assert!(at < text, "told before the answer that follows it");

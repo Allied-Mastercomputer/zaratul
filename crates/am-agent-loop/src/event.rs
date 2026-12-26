@@ -102,6 +102,13 @@ pub enum LoopEvent {
         /// The summary that stands for the earlier conversation, when the runner hands it over.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         summary: Option<String>,
+        /// How many of the newest messages stayed as they were after the summary, when the history itself was
+        /// rewritten; `None` when the runner shortened only its own copy and the history is unchanged.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        kept: Option<usize>,
+        /// The tokens the summary cost.
+        #[serde(default)]
+        usage: Usage,
     },
     /// A turn ended.
     TurnEnded {

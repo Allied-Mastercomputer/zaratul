@@ -42,6 +42,12 @@ pub trait TurnRunner: Send {
         self.run_turn(crate::RESUME, cancel, sink)
     }
 
+    /// Compact the history now, at the person's word, between turns. False when this runner cannot, or had nothing to
+    /// compact; by default it cannot.
+    fn compact(&mut self, _cancel: &Cancel, _sink: &mut dyn FnMut(LoopEvent)) -> bool {
+        false
+    }
+
     /// A handle to push input to while a turn runs.
     fn inbox(&self) -> Inbox;
 

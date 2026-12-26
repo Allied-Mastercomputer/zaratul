@@ -6,8 +6,9 @@ use std::thread;
 use std::time::Duration;
 
 use am_agent_loop::{
-    Agent, ApprovalRequest, Approvals, Conversation, Decision, EndReason, Gate, Inbox, LoopConfig, LoopEvent, ToolHost,
-    ToolInfo, ToolOutput, TurnContext, ABORTED_BEFORE_DISPATCH, OUTCOME_UNKNOWN,
+    Agent, ApprovalRequest, Approvals, CompactReason, Compaction, Conversation, Decision, EndReason, Gate, Inbox,
+    LoopConfig, LoopEvent, ToolHost, ToolInfo, ToolOutput, TurnContext, ABORTED_BEFORE_DISPATCH, COMPACTED_PREAMBLE,
+    COMPACT_PROMPT, OUTCOME_UNKNOWN,
 };
 use am_backend_proto::{CallEnd, CallError, Cancel, Event, Message, Reply, Section, Stop, ToolCall, ToolSpec, Usage};
 use am_backend_testkit::{FakeModel, Scripted};
@@ -463,4 +464,92 @@ fn every_request_extends_the_one_before_byte_for_byte() {
         })
         .collect();
     assert_eq!(users, ["<state>one</state>\n\na", "b", "<state>two</state>\n\nc"]);
+}
+
+/// An answer whose call held `input` tokens.
+fn said(text: &str, input: u64) -> Scripted {
+    Scripted::Answer {
+        events: vec![Event::Text { text: text.into() }],
+        end: CallEnd {
+            reply: Reply { text: text.into(), calls: Vec::new() },
+            stop: Stop::EndTurn,
+            usage: Usage { input, output: 5, ..Usage::default() },
+            model: "fake".into(),
+            provider: None,
+        },
+    }
+}
+
+fn compacting(model: &FakeModel, tools: &Arc<Tools>, keep: u64) -> Agent {
+    let prompt = vec![Section::new("role", "You help.")];
+    let mut config = LoopConfig::new("fake");
+    config.compact = Some(Compaction { window: 1_000, free: 100, keep });
+    Agent::new(Arc::new(model.clone()), tools.clone(), Arc::new(prompt), config)
+}
+
+fn compactions(events: &[LoopEvent]) -> Vec<&LoopEvent> {
+    events.iter().filter(|e| matches!(e, LoopEvent::Compacted { .. })).collect()
+}
+
+#[test]
+fn a_full_context_is_summarized_before_the_next_call_and_the_newest_message_stays() {
+    let model = FakeModel::new(vec![said("first", 950), said("the gist", 40), Scripted::say("answer")]);
+    let tools = Arc::new(Tools::default());
+    let mut agent = compacting(&model, &tools, 20);
+    run(&mut agent, "one", &Cancel::new());
+    let (end, events) = run(&mut agent, "two", &Cancel::new());
+    assert_eq!(end.reason, EndReason::Done);
+    let requests = model.requests();
+    let asked = &requests[1].messages;
+    assert_eq!(asked.len(), 3, "the span before the newest message, then the instruction: {asked:?}");
+    assert_eq!(asked[2], Message::user(COMPACT_PROMPT));
+    assert_eq!(requests[1].tools, requests[0].tools, "the same tools, so the cached prefix holds");
+    let [LoopEvent::Compacted { reason, before, summary, kept, usage }] = compactions(&events)[..] else {
+        unreachable!("{events:?}")
+    };
+    assert_eq!(
+        (reason, *before, summary.as_deref(), *kept),
+        (&CompactReason::Auto, Some(955), Some("the gist"), Some(1))
+    );
+    assert_eq!(usage.input, 40);
+    assert_eq!(end.usage.input, 40 + 10, "the summary is counted in the turn");
+    let messages = &agent.conversation().messages;
+    let Message::User { text } = &messages[0] else { unreachable!("{messages:?}") };
+    assert!(text.starts_with(COMPACTED_PREAMBLE) && text.contains("the gist"));
+    assert_eq!(
+        messages[1..3],
+        [Message::user("two"), Message::Assistant { reply: Reply { text: "answer".into(), calls: Vec::new() } }]
+    );
+    assert_eq!(requests[2].messages, messages[..2], "the next call goes on from the summary");
+}
+
+#[test]
+fn compaction_asked_for_summarizes_once_and_then_has_nothing_to_do() {
+    let model = FakeModel::new(vec![Scripted::say("first"), Scripted::say("the gist")]);
+    let tools = Arc::new(Tools::default());
+    let mut agent = compacting(&model, &tools, 0);
+    run(&mut agent, "one", &Cancel::new());
+    let mut events = Vec::new();
+    assert!(agent.compact(&Cancel::new(), &mut |e| events.push(e)));
+    assert!(matches!(
+        compactions(&events)[..],
+        [LoopEvent::Compacted { reason: CompactReason::Manual, kept: Some(0), .. }]
+    ));
+    assert_eq!(agent.conversation().messages.len(), 1);
+    assert!(!agent.compact(&Cancel::new(), &mut |e| events.push(e)), "a lone summary is not summarized again");
+    assert_eq!(model.requests().len(), 2);
+}
+
+#[test]
+fn a_failed_summary_leaves_the_conversation_and_the_turn_goes_on() {
+    let down = Scripted::Fail(CallError::Status { code: 500, body: "down".into() });
+    let model = FakeModel::new(vec![said("first", 950), down, Scripted::say("answer")]);
+    let tools = Arc::new(Tools::default());
+    let mut agent = compacting(&model, &tools, 20);
+    run(&mut agent, "one", &Cancel::new());
+    let (end, events) = run(&mut agent, "two", &Cancel::new());
+    assert_eq!(end.reason, EndReason::Done);
+    assert_eq!(compactions(&events).len(), 0, "{events:?}");
+    assert!(events.iter().any(|e| matches!(e, LoopEvent::Notice { text } if text.starts_with("Compaction failed"))));
+    assert_eq!(users(&agent.conversation().messages), ["one", "two"]);
 }
