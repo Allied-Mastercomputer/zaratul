@@ -36,6 +36,12 @@ pub trait TurnRunner: Send {
     /// and every tool call gets a result, however the turn ends.
     fn run_turn(&mut self, input: &str, cancel: &Cancel, sink: &mut dyn FnMut(LoopEvent)) -> TurnEnd;
 
+    /// Run a turn again from the history as it stands, after one that failed or was stopped: nothing the person
+    /// sent is sent twice and no finished tool call runs again. By default the turn opens with [`crate::RESUME`].
+    fn resume(&mut self, cancel: &Cancel, sink: &mut dyn FnMut(LoopEvent)) -> TurnEnd {
+        self.run_turn(crate::RESUME, cancel, sink)
+    }
+
     /// A handle to push input to while a turn runs.
     fn inbox(&self) -> Inbox;
 

@@ -331,6 +331,78 @@ fn a_snapshot_restores_and_the_turn_goes_on() {
     assert_paired(&b);
 }
 
+fn resume(agent: &mut Agent) -> (am_agent_loop::TurnEnd, Vec<LoopEvent>) {
+    let mut events = Vec::new();
+    let end = agent.resume(&Cancel::new(), &mut |e| events.push(e));
+    (end, events)
+}
+
+fn users(messages: &[Message]) -> Vec<&str> {
+    messages
+        .iter()
+        .filter_map(|m| match m {
+            Message::User { text } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_turn_that_failed_before_any_answer_resumes_without_asking_twice() {
+    let model = FakeModel::new(vec![
+        Scripted::Fail(CallError::Status { code: 400, body: "bad".into() }),
+        Scripted::say("here"),
+    ]);
+    let tools = Arc::new(Tools::default());
+    let mut a = agent(&model, &tools);
+    run(&mut a, "go", &Cancel::new());
+    let (end, events) = resume(&mut a);
+    assert_eq!(end.reason, EndReason::Done);
+    assert!(!events.iter().any(|e| matches!(e, LoopEvent::Appended { message: Message::User { .. } })));
+    let sent = &model.requests()[1].messages;
+    assert_eq!(users(sent), ["go"], "the prompt is sent once");
+}
+
+#[test]
+fn a_turn_that_failed_after_a_tool_resumes_without_running_it_again() {
+    let model = FakeModel::new(vec![
+        calls(&[("c1", "read")]),
+        Scripted::Fail(CallError::Status { code: 500, body: "down".into() }),
+        Scripted::say("done"),
+    ]);
+    let tools = Arc::new(Tools::default());
+    let mut a = agent(&model, &tools);
+    run(&mut a, "go", &Cancel::new());
+    let (end, _) = resume(&mut a);
+    assert_eq!(end.reason, EndReason::Done);
+    assert_eq!(*tools.ran.lock().unwrap_or_else(PoisonError::into_inner), ["c1"], "the call ran once");
+    let sent = &model.requests()[2].messages;
+    assert_eq!(users(sent), ["go"]);
+    assert!(matches!(sent.last(), Some(Message::ToolResult { id, .. }) if id == "c1"));
+    assert_paired(&a);
+}
+
+#[test]
+fn a_turn_that_ended_on_its_own_answer_resumes_with_the_continue_message() {
+    let cut = Scripted::Answer {
+        events: vec![Event::Text { text: "half".into() }],
+        end: CallEnd {
+            reply: Reply { text: "half".into(), calls: Vec::new() },
+            stop: Stop::MaxTokens,
+            usage: Usage::default(),
+            model: "fake".into(),
+            provider: None,
+        },
+    };
+    let model = FakeModel::new(vec![cut, Scripted::say("rest")]);
+    let tools = Arc::new(Tools::default());
+    let mut a = agent(&model, &tools);
+    let (end, _) = run(&mut a, "go", &Cancel::new());
+    assert_eq!(end.reason, EndReason::Truncated);
+    resume(&mut a);
+    assert_eq!(users(&model.requests()[1].messages), ["go", am_agent_loop::RESUME]);
+}
+
 #[test]
 fn an_unknown_tool_is_answered_as_an_error() {
     let model = FakeModel::new(vec![calls(&[("x", "fly")]), Scripted::say("ok")]);

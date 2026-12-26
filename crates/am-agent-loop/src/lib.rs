@@ -34,6 +34,10 @@ pub use ports::{
 };
 pub use runner::{Native, TurnRunner};
 
+/// The message a resumed turn opens with when the history does not end with the person's message or a tool result
+/// (a model cannot be asked to go on from its own last answer), or when its runner needs a message to open a turn.
+pub const RESUME: &str = "Continue where you left off.";
+
 /// The result of a tool call the turn stopped before dispatching.
 pub const ABORTED_BEFORE_DISPATCH: &str = "Not run: the turn stopped before this call was dispatched.";
 

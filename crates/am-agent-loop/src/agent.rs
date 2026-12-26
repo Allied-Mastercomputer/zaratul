@@ -160,14 +160,29 @@ impl Agent {
 
     /// Run one turn on `input` until the model answers without a tool call, the step cap, a cancel or a failed call.
     pub fn run_turn(&mut self, input: &str, cancel: &Cancel, sink: &mut dyn FnMut(LoopEvent)) -> TurnEnd {
+        self.turn(Some(input), cancel, sink)
+    }
+
+    /// Run a turn again from the conversation as it stands (after one that failed or was stopped): straight on when it
+    /// ends with the person's message or a tool result, else opened with [`crate::RESUME`].
+    pub fn resume(&mut self, cancel: &Cancel, sink: &mut dyn FnMut(LoopEvent)) -> TurnEnd {
+        let goes_on =
+            matches!(self.conversation.messages.last(), Some(Message::User { .. } | Message::ToolResult { .. }));
+        self.turn((!goes_on).then_some(crate::RESUME), cancel, sink)
+    }
+
+    /// One turn, opened with `input` when there is one.
+    fn turn(&mut self, input: Option<&str>, cancel: &Cancel, sink: &mut dyn FnMut(LoopEvent)) -> TurnEnd {
         self.turns += 1;
         let turn = self.turns;
         sink(LoopEvent::TurnStarted { turn });
-        let text = match self.context.context() {
-            Some(context) => format!("{context}\n\n{input}"),
-            None => input.to_string(),
-        };
-        self.append(Message::user(text), sink);
+        if let Some(input) = input {
+            let text = match self.context.context() {
+                Some(context) => format!("{context}\n\n{input}"),
+                None => input.to_string(),
+            };
+            self.append(Message::user(text), sink);
+        }
         let mut usage = Usage::default();
         let mut steps = 0;
         let reason = loop {
@@ -321,6 +336,10 @@ impl Agent {
 impl TurnRunner for Agent {
     fn run_turn(&mut self, input: &str, cancel: &Cancel, sink: &mut dyn FnMut(LoopEvent)) -> TurnEnd {
         Agent::run_turn(self, input, cancel, sink)
+    }
+
+    fn resume(&mut self, cancel: &Cancel, sink: &mut dyn FnMut(LoopEvent)) -> TurnEnd {
+        Agent::resume(self, cancel, sink)
     }
 
     fn inbox(&self) -> Inbox {
