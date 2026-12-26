@@ -10,7 +10,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use am_agent_loop::{
-    Conversation, Dispatch, EndReason, Inbox, LoopEvent, ToolOutput, TurnEnd, ABORTED_BEFORE_DISPATCH, OUTCOME_UNKNOWN,
+    CompactReason, Conversation, Dispatch, EndReason, Inbox, LoopEvent, ToolOutput, TurnEnd, ABORTED_BEFORE_DISPATCH,
+    OUTCOME_UNKNOWN,
 };
 use am_backend_process::{Duplex, Received};
 use am_backend_proto::{CallError, Cancel, Event, Message, Reply, Stop, ToolCall, Usage};
@@ -260,10 +261,9 @@ impl<'a> Turn<'a> {
                 }
             }
             Line::Limit(limit) => self.limit = limit.reached.then_some(limit),
-            Line::Compacted { before } => {
-                let held = before.map_or_else(String::new, |n| format!(" (it held {n} tokens)"));
-                let text = format!("The program shortened the earlier conversation to fit the model's context{held}.");
-                (self.sink)(LoopEvent::Notice { text });
+            Line::Compacted { manual, before } => {
+                let reason = if manual { CompactReason::Manual } else { CompactReason::Auto };
+                (self.sink)(LoopEvent::Compacted { reason, before, summary: None });
             }
             Line::Refused { kind } => self.refused = Some(kind),
             Line::Ended(ended) => {

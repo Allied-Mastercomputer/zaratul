@@ -59,6 +59,8 @@ pub enum Line {
     Limit(Limit),
     /// The program shortened the conversation to fit the model's context.
     Compacted {
+        /// The person asked for it, rather than the context running full.
+        manual: bool,
         /// The tokens it held before.
         before: Option<u64>,
     },
@@ -134,8 +136,9 @@ pub fn read(raw: &str) -> Vec<Line> {
         }
         (Some("system"), Some("api_retry")) => vec![Line::Retry(retry(&msg))],
         (Some("system"), Some("compact_boundary")) => {
+            let manual = msg.pointer("/compact_metadata/trigger").and_then(Value::as_str) == Some("manual");
             let before = msg.pointer("/compact_metadata/pre_tokens").and_then(Value::as_u64);
-            vec![Line::Compacted { before }]
+            vec![Line::Compacted { manual, before }]
         }
         (Some("stream_event"), _) => msg.get("event").and_then(streamed).into_iter().collect(),
         (Some("assistant"), _) => {
@@ -234,7 +237,9 @@ mod tests {
         let want = Limit { reached: true, kind: Some("five_hour".into()), resets_at: Some(1_800_000_000) };
         assert_eq!(read(limit), [Line::Limit(want)]);
         let compact = r#"{"type":"system","subtype":"compact_boundary","compact_metadata":{"trigger":"auto","pre_tokens":160000}}"#;
-        assert_eq!(read(compact), [Line::Compacted { before: Some(160_000) }]);
+        assert_eq!(read(compact), [Line::Compacted { manual: false, before: Some(160_000) }]);
+        let asked = compact.replace("auto", "manual");
+        assert_eq!(read(&asked), [Line::Compacted { manual: true, before: Some(160_000) }]);
         let refused =
             r#"{"type":"assistant","error":"rate_limit","message":{"content":[{"type":"text","text":"limit"}]}}"#;
         assert_eq!(read(refused), [Line::Refused { kind: "rate_limit".into() }]);

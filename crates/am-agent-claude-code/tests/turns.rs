@@ -7,7 +7,8 @@ use std::sync::Arc;
 
 use am_agent_claude_code::ClaudeAgent;
 use am_agent_loop::{
-    Conversation, Decision, EndReason, LoopEvent, Native, NoApprovals, TurnEnd, TurnRunner, ABORTED_BEFORE_DISPATCH,
+    CompactReason, Conversation, Decision, EndReason, LoopEvent, Native, NoApprovals, TurnEnd, TurnRunner,
+    ABORTED_BEFORE_DISPATCH,
 };
 use am_backend_proto::{Cancel, Event, Message, Reply};
 use am_backend_testkit::{Always, Library};
@@ -91,6 +92,18 @@ fn a_plain_answer_streams_and_joins_the_history() {
     let native = r.agent.native().unwrap();
     assert_eq!((native.runner.as_str(), native.seen), ("claude", 2));
     assert!(native.holds(r.agent.conversation()));
+    assert_eq!(r.notices(), 0);
+}
+
+#[test]
+fn a_compaction_by_the_program_is_told_in_its_place() {
+    let r = run("compact", "Say hello.");
+    r.sound();
+    let at = r.events.iter().position(|e| matches!(e, LoopEvent::Compacted { .. })).unwrap();
+    let want = LoopEvent::Compacted { reason: CompactReason::Auto, before: Some(160_000), summary: None };
+    assert_eq!(r.events[at], want);
+    let text = r.events.iter().position(|e| matches!(e, LoopEvent::Model { event: Event::Text { .. } })).unwrap();
+    assert!(at < text, "told before the answer that follows it");
     assert_eq!(r.notices(), 0);
 }
 

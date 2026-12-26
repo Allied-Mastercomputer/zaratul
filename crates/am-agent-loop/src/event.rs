@@ -87,10 +87,21 @@ pub enum LoopEvent {
         /// The call failed or was refused.
         error: bool,
     },
-    /// Something the person should know that is no part of the conversation (the program shortened its context, say).
+    /// Something the person should know that is no part of the conversation.
     Notice {
         /// What happened.
         text: String,
+    },
+    /// The earlier conversation was shortened to fit the model's context; told in its place among the turn's events.
+    Compacted {
+        /// Whether the person asked for it or the context ran full.
+        reason: CompactReason,
+        /// The tokens the context held before, when known.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        before: Option<u64>,
+        /// The summary that stands for the earlier conversation, when the runner hands it over.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        summary: Option<String>,
     },
     /// A turn ended.
     TurnEnded {
@@ -99,4 +110,23 @@ pub enum LoopEvent {
         /// How.
         end: TurnEnd,
     },
+}
+
+/// Why a conversation was compacted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CompactReason {
+    /// The person asked for it.
+    Manual,
+    /// The context ran full.
+    Auto,
+}
+
+impl LoopEvent {
+    /// One line telling a compaction, for a client that shows it as a notice.
+    #[must_use]
+    pub fn compacted_line(before: Option<u64>) -> String {
+        let held = before.map_or_else(String::new, |n| format!(" (it held {n} tokens)"));
+        format!("The earlier conversation was shortened to fit the model's context{held}.")
+    }
 }

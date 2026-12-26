@@ -26,7 +26,7 @@ mod runner;
 pub use agent::{Agent, EndReason, LoopConfig, TurnEnd};
 pub use conversation::Conversation;
 pub use dispatch::Dispatch;
-pub use event::LoopEvent;
+pub use event::{CompactReason, LoopEvent};
 pub use inbox::Inbox;
 pub use ports::{
     ApprovalRequest, Approvals, Decision, Gate, NoApprovals, NoContext, PromptSource, ToolHost, ToolInfo, ToolOutput,
