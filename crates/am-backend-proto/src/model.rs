@@ -218,6 +218,12 @@ pub enum CallError {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         resets_at: Option<i64>,
     },
+    /// The request is larger than the model's context window; a shorter conversation may get through.
+    #[error("context full: {message}")]
+    ContextFull {
+        /// The provider's words.
+        message: String,
+    },
     /// The provider's answer could not be read.
     #[error("protocol: {message}")]
     Protocol {
@@ -237,12 +243,39 @@ impl CallError {
         match self {
             CallError::Status { code, .. } => *code == 408 || *code == 429 || *code >= 500,
             CallError::Transport { .. } => true,
-            CallError::Auth { .. } | CallError::Quota { .. } | CallError::Protocol { .. } | CallError::Cancelled => {
-                false
-            }
+            CallError::Auth { .. }
+            | CallError::Quota { .. }
+            | CallError::ContextFull { .. }
+            | CallError::Protocol { .. }
+            | CallError::Cancelled => false,
         }
     }
+
+    /// Whether a provider's error `text` says the request did not fit the model's context window, in the words
+    /// providers use for it.
+    #[must_use]
+    pub fn says_context_full(text: &str) -> bool {
+        let text = text.to_lowercase();
+        CONTEXT_FULL.iter().any(|phrase| text.contains(phrase))
+    }
 }
+
+/// What providers say when a request does not fit the model's context window.
+const CONTEXT_FULL: &[&str] = &[
+    "context_length_exceeded",
+    "prompt is too long",
+    "prompt too long",
+    "input is too long for",
+    "exceeds the context window",
+    "maximum context length",
+    "context window exceeds limit",
+    "exceeds the available context size",
+    "greater than the context length",
+    "longer than the model's context length",
+    "exceeds the model's context limit",
+    "input tokens exceed",
+    "context length is only",
+];
 
 /// A model reached over an API. A call reports [`Event::Text`], [`Event::Thinking`] and [`Event::ToolCall`]
 /// (with its id) as they stream, and [`Event::Retry`] before sending again; its usage comes in [`CallEnd`]. It
@@ -255,6 +288,15 @@ pub trait ModelCall: Send + Sync {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_full_context_is_known_by_the_providers_words_and_not_sent_again_as_is() {
+        assert!(CallError::says_context_full(r#"{"error":{"code":"context_length_exceeded"}}"#));
+        assert!(CallError::says_context_full("400 prompt is too long: 210000 tokens > 200000 maximum"));
+        assert!(CallError::says_context_full("This model's maximum context length is 128000 tokens."));
+        assert!(!CallError::says_context_full("rate limit reached, try again"));
+        assert!(!CallError::ContextFull { message: String::new() }.retryable());
+    }
 
     #[test]
     fn messages_serialise_by_role() {

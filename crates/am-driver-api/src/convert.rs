@@ -149,6 +149,13 @@ pub(crate) fn error(e: &genai::Error) -> (CallError, Option<Duration>) {
             None => CallError::Protocol { message: text },
         },
     };
+    // a throttle or a body over a byte cap is not a full context, whatever its words
+    let full = match &error {
+        CallError::Status { code, body } => *code != 429 && *code != 413 && CallError::says_context_full(body),
+        CallError::Protocol { message } => CallError::says_context_full(message),
+        _ => false,
+    };
+    let error = if full { CallError::ContextFull { message: error.to_string() } } else { error };
     (error, retry_after)
 }
 

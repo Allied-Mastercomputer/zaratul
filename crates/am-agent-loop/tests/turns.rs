@@ -559,3 +559,23 @@ fn a_failed_summary_leaves_the_conversation_and_the_turn_goes_on() {
     assert!(failed.is_some_and(|e| e.starts_with("the summary failed")), "{events:?}");
     assert_eq!(users(&agent.conversation().messages), ["one", "two"]);
 }
+
+#[test]
+fn a_call_the_context_cannot_hold_is_compacted_for_and_sent_again_once() {
+    let full = || Scripted::Fail(CallError::ContextFull { message: "prompt is too long".into() });
+    let model =
+        FakeModel::new(vec![Scripted::say("first"), full(), Scripted::say("the gist"), Scripted::say("answer")]);
+    let tools = Arc::new(Tools::default());
+    let mut first = agent(&model, &tools);
+    run(&mut first, "one", &Cancel::new());
+    let (end, events) = run(&mut first, "two", &Cancel::new());
+    assert_eq!(end.reason, EndReason::Done, "{events:?}");
+    assert_eq!(compactions(&events).len(), 1);
+    assert_eq!(model.requests()[3].messages.len(), 2, "the summary and the newest message");
+
+    let model = FakeModel::new(vec![Scripted::say("first"), full(), Scripted::say("the gist"), full()]);
+    let mut again = agent(&model, &tools);
+    run(&mut again, "one", &Cancel::new());
+    let (end, _) = run(&mut again, "two", &Cancel::new());
+    assert!(matches!(end.reason, EndReason::Failed { error: CallError::ContextFull { .. } }), "only once a turn");
+}

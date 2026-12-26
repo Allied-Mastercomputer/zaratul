@@ -168,7 +168,7 @@ impl Agent {
 
     /// Compact the conversation now, at the person's word: all but its newest messages become one summary.
     pub fn compact(&mut self, cancel: &Cancel, sink: &mut dyn FnMut(LoopEvent)) -> CompactOutcome {
-        match self.compact_for(CompactReason::Manual, cancel, sink) {
+        match self.compact_for(CompactReason::Manual, true, cancel, sink) {
             Ok(_) => CompactOutcome::Compacted,
             Err(outcome) => outcome,
         }
@@ -201,6 +201,8 @@ impl Agent {
         }
         let mut usage = Usage::default();
         let mut steps = 0;
+        // a call the context could not hold is compacted for and sent again, once a turn
+        let mut recovered = false;
         let reason = loop {
             if steps >= self.config.max_steps {
                 break EndReason::MaxSteps;
@@ -216,13 +218,21 @@ impl Agent {
             if let Some(policy) = self.config.compact {
                 let held = self.held.unwrap_or_else(|| compact::estimate(&self.conversation.messages));
                 if held > policy.limit() {
-                    if let Ok(spent) = self.compact_for(CompactReason::Auto, cancel, sink) {
+                    if let Ok(spent) = self.compact_for(CompactReason::Auto, false, cancel, sink) {
                         usage = usage.plus(spent);
                     }
                 }
             }
             steps += 1;
             if let Some(reason) = self.step(steps, cancel, sink, &mut usage) {
+                let full = matches!(&reason, EndReason::Failed { error: CallError::ContextFull { .. } });
+                if full && !recovered {
+                    recovered = true;
+                    if let Ok(spent) = self.compact_for(CompactReason::Auto, true, cancel, sink) {
+                        usage = usage.plus(spent);
+                        continue;
+                    }
+                }
                 break reason;
             }
         };
@@ -318,15 +328,20 @@ impl Agent {
     fn compact_for(
         &mut self,
         reason: CompactReason,
+        force: bool,
         cancel: &Cancel,
         sink: &mut dyn FnMut(LoopEvent),
     ) -> Result<Usage, CompactOutcome> {
         let keep = self.config.compact.map_or(compact::KEEP, |c| c.keep);
         let messages = &self.conversation.messages;
         let mut start = compact::tail_start(messages, keep);
-        if start == 0 && reason == CompactReason::Manual {
-            // asked for while everything would be kept: the whole conversation is summarized
-            start = messages.len();
+        if start == 0 && force {
+            // everything would be kept: asked for, the whole conversation is summarized; for a call the context could
+            // not hold, all but the person's newest message
+            start = match reason {
+                CompactReason::Manual => messages.len(),
+                CompactReason::Auto => messages.iter().rposition(|m| matches!(m, Message::User { .. })).unwrap_or(0),
+            };
         }
         let head = &messages[..start];
         if head.is_empty() || (head.len() == 1 && compact::is_summary(&head[0])) {
