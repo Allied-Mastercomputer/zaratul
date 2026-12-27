@@ -5,13 +5,14 @@ use std::sync::{mpsc, Arc};
 
 use am_agent_loop::{Approvals, NoApprovals, NoContext};
 use am_agent_loop::{
-    Conversation, Dispatch, EndReason, Inbox, LoopEvent, Native, PromptSource, ToolHost, TurnContext, TurnEnd,
-    TurnRunner,
+    CompactOutcome, CompactReason, Conversation, Dispatch, EndReason, Inbox, LoopEvent, Native, PromptSource, ToolHost,
+    TurnContext, TurnEnd, TurnRunner,
 };
 use am_backend_process::{DuplexRunner, SystemRunner};
 use am_backend_proto::{CallError, Cancel, Message, Usage};
 
 use crate::command::{clean, prepare, Settings};
+use crate::compact::{compact, Compaction};
 use crate::desk::Desk;
 use crate::handoff::handoff;
 use crate::server::ToolServer;
@@ -106,13 +107,24 @@ impl ClaudeAgent {
     ) -> io::Result<TurnResult> {
         let (requests, taken) = mpsc::channel();
         let endpoint = self.server.open(Arc::new(Desk { dispatch: self.dispatch.clone(), requests }))?;
-        let cmd = prepare(&self.settings, &self.prompt.sections(), &endpoint, resume)?;
+        let cmd = prepare(&self.settings, &self.prompt.sections(), &endpoint, resume, false)?;
         let program = self.programs.spawn_duplex(&cmd)?;
         let result =
             Turn::new(program, taken, self.dispatch.clone(), &mut self.conversation, &self.inbox, cancel, sink)
                 .run(opening);
         clean(&self.settings);
         Ok(result)
+    }
+
+    /// One run that compacts the program's session `id`.
+    fn compact_run(&self, id: &str, cancel: &Cancel, sink: &mut dyn FnMut(LoopEvent)) -> io::Result<Compaction> {
+        let (requests, _taken) = mpsc::channel();
+        let endpoint = self.server.open(Arc::new(Desk { dispatch: self.dispatch.clone(), requests }))?;
+        let cmd = prepare(&self.settings, &self.prompt.sections(), &endpoint, Some(id), true)?;
+        let program = self.programs.spawn_duplex(&cmd);
+        let result = program.map(|program| compact(program, cancel, sink));
+        clean(&self.settings);
+        result
     }
 }
 
@@ -156,6 +168,32 @@ impl TurnRunner for ClaudeAgent {
         self.native = native;
         sink(LoopEvent::TurnEnded { turn, end: end.clone() });
         end
+    }
+
+    /// The program's own session is compacted, which the next turn goes on from; the host's history stays whole. With
+    /// no such session there is nothing to compact: the next turn starts one. A session found gone is let go.
+    fn compact(&mut self, cancel: &Cancel, sink: &mut dyn FnMut(LoopEvent)) -> CompactOutcome {
+        let Some(native) =
+            self.native.clone().filter(|n| n.runner == self.settings.runner && n.holds(&self.conversation))
+        else {
+            return CompactOutcome::Nothing;
+        };
+        sink(LoopEvent::Compacting { reason: CompactReason::Manual });
+        match self.compact_run(&native.id, cancel, sink) {
+            Ok(run) => {
+                if run.session_lost {
+                    self.native = None;
+                } else if let (Some(id), Some(kept)) = (run.session, self.native.as_mut()) {
+                    kept.id = id;
+                }
+                run.outcome
+            }
+            Err(e) => {
+                let error = format!("cannot run the program: {e}");
+                sink(LoopEvent::CompactFailed { reason: CompactReason::Manual, error });
+                CompactOutcome::Failed
+            }
+        }
     }
 
     fn inbox(&self) -> Inbox {

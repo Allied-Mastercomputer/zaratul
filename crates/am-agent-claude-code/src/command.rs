@@ -69,12 +69,14 @@ pub(crate) fn clean(settings: &Settings) {
     let _ = fs::remove_file(settings.folder.join(TOOLS));
 }
 
-/// The command of one turn, its files written: a new session, or `resume`d.
+/// The command of one run, its files written: a new session, or `resume`d. The program's own commands stay off unless
+/// `commands`, which only a run whose one message is such a command asks for.
 pub(crate) fn prepare(
     settings: &Settings,
     system: &[Section],
     endpoint: &Endpoint,
     resume: Option<&str>,
+    commands: bool,
 ) -> io::Result<Cmd> {
     let folder = &settings.folder;
     fs::create_dir_all(folder)?;
@@ -94,9 +96,12 @@ pub(crate) fn prepare(
         .arg(&tools_file)
         .arg("--allowedTools")
         .arg(format!("mcp__{SERVER}"))
-        .args(["--setting-sources", "", "--disable-slash-commands", "--max-turns"])
+        .args(["--setting-sources", "", "--max-turns"])
         .arg(settings.max_steps.to_string())
         .current_dir(folder);
+    if !commands {
+        cmd = cmd.arg("--disable-slash-commands");
+    }
     if let Some(effort) = settings.effort {
         cmd = cmd.args(["--effort", effort.as_str()]);
     }

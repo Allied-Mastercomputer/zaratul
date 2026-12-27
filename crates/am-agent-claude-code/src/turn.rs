@@ -94,7 +94,7 @@ pub(crate) struct Turn<'a> {
     ended_at: Option<Instant>,
 }
 
-fn user_line(uuid: &str, text: &str) -> String {
+pub(crate) fn user_line(uuid: &str, text: &str) -> String {
     json!({"type": "user", "uuid": uuid, "message": {"role": "user", "content": text}}).to_string()
 }
 

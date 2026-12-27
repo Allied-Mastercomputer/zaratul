@@ -97,7 +97,7 @@ def trim(e):
     return e
 
 
-def record(name, prompts, *, wait=0.0, fail=False, stop=None, steer=None, resume=None, folder):
+def record(name, prompts, *, wait=0.0, fail=False, stop=None, steer=None, resume=None, commands=False, folder):
     run = Run(); run.wait, run.fail = wait, fail
     started = time.time()
     srv = server(run)
@@ -110,7 +110,7 @@ def record(name, prompts, *, wait=0.0, fail=False, stop=None, steer=None, resume
     argv = ["claude", "-p", "--model", "haiku", "--effort", "low", "--input-format", "stream-json", "--output-format",
             "stream-json", "--verbose", "--include-partial-messages", "--replay-user-messages", "--system-prompt-file", system,
             "--tools", "", "--strict-mcp-config", "--mcp-config", conf, "--allowedTools", "mcp__host", "--setting-sources", "",
-            "--disable-slash-commands", "--max-turns", "50"] + (["--resume", resume] if resume else [])
+            "--max-turns", "50"] + ([] if commands else ["--disable-slash-commands"]) + (["--resume", resume] if resume else [])
     p = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env, cwd=folder)
     ours = []
 
@@ -172,6 +172,8 @@ CASES = {
     "steer": lambda d: record("steer", "What is on shelf 5?", wait=4, steer="Also end your answer with the word MANGO.", folder=d),
     "resume": lambda d: record("resume", "Which shelf did I ask about? Use no tool.",
                                resume=record("resume_first", "What is on shelf 7?", folder=d), folder=d),
+    "compact_asked": lambda d: record("compact_asked", "/compact", commands=True,
+                                      resume=record("compact_first", "Say hello.", folder=d), folder=d),
     "lost": lambda d: record("lost", "Say hello.", resume="00000000-0000-4000-8000-00000000dead", folder=d),
 }
 

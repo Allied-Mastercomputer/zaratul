@@ -7,8 +7,8 @@ use std::sync::Arc;
 
 use am_agent_claude_code::ClaudeAgent;
 use am_agent_loop::{
-    CompactReason, Conversation, Decision, EndReason, LoopEvent, Native, NoApprovals, TurnEnd, TurnRunner,
-    ABORTED_BEFORE_DISPATCH,
+    CompactOutcome, CompactReason, Conversation, Decision, EndReason, LoopEvent, Native, NoApprovals, TurnEnd,
+    TurnRunner, ABORTED_BEFORE_DISPATCH,
 };
 use am_backend_proto::{Cancel, Event, Message, Reply};
 use am_backend_testkit::{Always, Library};
@@ -121,6 +121,7 @@ fn the_program_gets_our_prompt_and_tools_and_no_key() {
     assert_eq!((after("--tools"), after("--setting-sources")), (String::new(), String::new()));
     assert_eq!(after("--allowedTools"), "mcp__host");
     assert!(args.iter().any(|a| a == "--strict-mcp-config") && !args.iter().any(|a| a == "--resume"));
+    assert!(args.iter().any(|a| a == "--disable-slash-commands"), "no text of the person's runs a command");
     assert_eq!(std::fs::read_to_string(after("--system-prompt-file")).unwrap(), "You are the clerk.\n\nBe short.");
     assert!(!std::path::Path::new(&after("--mcp-config")).exists(), "the token's file is gone after the turn");
     let cmd = r.runs.commands.lock().unwrap()[0].clone();
@@ -258,4 +259,53 @@ fn a_lost_session_is_replaced_in_the_same_turn() {
     assert!(r.runs.message(1).contains("Shelf 7 holds a red book."));
     assert_eq!(r.notices(), 1);
     assert_ne!(r.agent.native().unwrap().id, "s-1");
+}
+
+#[test]
+fn a_compaction_asked_for_runs_the_programs_command_on_its_session() {
+    let mut r =
+        run_from("compact_asked", &["compact_first", "compact_asked"], "Say hello.", Conversation::default(), None);
+    let (before, native) = (r.agent.conversation().clone(), r.agent.native().unwrap());
+    let mut events = Vec::new();
+    let outcome = r.agent.compact(&Cancel::new(), &mut |e| events.push(e));
+    assert_eq!(outcome, CompactOutcome::Compacted);
+    let usage = am_backend_proto::Usage::default();
+    let compacted =
+        LoopEvent::Compacted { reason: CompactReason::Manual, before: Some(1004), summary: None, kept: None, usage };
+    assert_eq!(events, [LoopEvent::Compacting { reason: CompactReason::Manual }, compacted]);
+    let args = r.runs.args(1);
+    assert_eq!(args[args.iter().position(|a| a == "--resume").unwrap() + 1], native.id);
+    assert!(!args.iter().any(|a| a == "--disable-slash-commands"));
+    assert_eq!(r.runs.message(1), "/compact");
+    assert_eq!(r.agent.conversation(), &before, "the host's history stays whole");
+    assert!(r.agent.native().unwrap().holds(r.agent.conversation()), "the next turn goes on from the session");
+}
+
+#[test]
+fn without_the_programs_session_there_is_nothing_to_compact() {
+    let (server, cancel) = (Local::default(), Cancel::new());
+    let runs = Replays::new(&[], &server, &cancel);
+    let by = Arc::new(Always(Decision::Reject { reason: None }));
+    let mut agent = agent("compact_none", &runs, &server, Arc::new(Library::default()), by);
+    agent.restore(earlier(), None);
+    let mut events = Vec::new();
+    assert_eq!(agent.compact(&cancel, &mut |e| events.push(e)), CompactOutcome::Nothing);
+    assert!(events.is_empty() && runs.commands.lock().unwrap().is_empty());
+}
+
+#[test]
+fn a_compaction_of_a_lost_session_fails_and_lets_it_go() {
+    let (server, cancel) = (Local::default(), Cancel::new());
+    let runs = Replays::new(&["lost"], &server, &cancel);
+    let by = Arc::new(Always(Decision::Reject { reason: None }));
+    let mut agent = agent("compact_lost", &runs, &server, Arc::new(Library::default()), by);
+    let history = earlier();
+    agent.restore(history.clone(), Some(kept(&history, 2)));
+    let mut events = Vec::new();
+    assert_eq!(agent.compact(&cancel, &mut |e| events.push(e)), CompactOutcome::Failed);
+    assert!(
+        matches!(events.last(), Some(LoopEvent::CompactFailed { reason: CompactReason::Manual, .. })),
+        "{events:?}"
+    );
+    assert!(agent.native().is_none());
 }

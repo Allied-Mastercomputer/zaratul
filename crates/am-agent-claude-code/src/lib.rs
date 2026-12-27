@@ -8,8 +8,10 @@
 //! - The host's history is the record. The program's own session is only a shortcut to go on from
 //!   ([`am_agent_loop::Native`]); without it the turn carries a handoff of what the program has not seen.
 //! - No key or token is read, kept or passed: the program signs in with its own login.
+//! - A compaction the person asks for runs the program's own command on its session, between turns.
 
 mod command;
+mod compact;
 mod desk;
 mod handoff;
 mod runner;
@@ -21,5 +23,6 @@ pub use runner::ClaudeAgent;
 pub use server::{Endpoint, ToolCalls, ToolServer, SERVER};
 
 /// About the most characters of one tool result the program hands its model whole: a longer one reaches the model as
-/// a short preview and a path it cannot read, so a host keeps its results under it.
+/// a short preview and a path it cannot read, so a host keeps its results under it. It is a cap of the program's own
+/// that its `MAX_MCP_OUTPUT_TOKENS` variable does not raise.
 pub const RESULT_LIMIT: usize = 50_000;
